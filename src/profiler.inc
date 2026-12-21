@@ -156,6 +156,43 @@ static void GpuFrame(bool spike, double ms, double median);
 static void WarmFrame();
 static void TCapFrame(LONGLONG lastTick, double ms);
 static double g_tcLastMs;
+// 1.15.21 [Carregamento] StreamingAdaptativo: the streaming budget per frame follows the real frame time
+// (s.AsyncLoadingTimeLimit = Parte% of the average frame, between MinMs and MaxMs; actors update = 2/3 of it)
+// and drops to MinMs for 1 s right after a spike, so a slow frame is not followed by more loading work.
+static int g_asOn = -1; static double g_asPart = 0.45, g_asMin = 1.0, g_asMax = 8.0, g_asEma, g_asCur;
+static LONG64 g_asFrame, g_asLastSpike = -1000;
+static void* g_asLoad; static void* g_asActors;
+static void AdaptStream(double ms)
+{
+    if (g_asOn < 0) {
+        g_asOn = IniInt(L"Carregamento", L"StreamingAdaptativo", 0);
+        g_asPart = IniInt(L"Carregamento", L"StreamingParte", 45) / 100.0;
+        g_asMin = IniInt(L"Carregamento", L"StreamingMinUs", 1000) / 1000.0;
+        g_asMax = IniInt(L"Carregamento", L"StreamingMaxUs", 8000) / 1000.0;
+    }
+    if (!g_asOn || !g_tcArmed || !g_cmSlot || !*g_cmSlot) return;
+    if (!g_asLoad) {
+        g_asLoad = FindCVar(*g_cmSlot, L"s.AsyncLoadingTimeLimit"); g_asActors = FindCVar(*g_cmSlot, L"s.LevelStreamingActorsUpdateTimeLimit");
+        if (!g_asLoad) { g_asOn = 0; Log("streaming: s.AsyncLoadingTimeLimit not found, adaptive budget off"); return; }
+        Log("streaming: adaptive budget on (%.0f%% of the frame, %.2f-%.2f ms, minimum for 1 s after a spike)", g_asPart * 100, g_asMin, g_asMax);
+    }
+    if (ms > 250) return;
+    ++g_asFrame;
+    if (g_asEma > 0 && ms > g_asEma * 1.8 && ms > g_asEma + 4) g_asLastSpike = g_asFrame;
+    g_asEma = g_asEma == 0 ? ms : g_asEma * 0.9 + ms * 0.1;
+    if (g_asFrame % 15) return;
+    double lim = (g_asFrame - g_asLastSpike < 120) ? g_asMin : g_asEma * g_asPart;
+    if (lim < g_asMin) lim = g_asMin; if (lim > g_asMax) lim = g_asMax;
+    lim = floor(lim * 4 + 0.5) / 4;
+    if (fabs(lim - g_asCur) < 0.25) return;
+    g_asCur = lim;
+    typedef void (*SetFn)(void*, const wchar_t*, uint32_t);
+    wchar_t b[32]; swprintf(b, 32, L"%.2f", lim);
+    ((SetFn)(*(void***)g_asLoad)[kVtSet])(g_asLoad, b, ECVF_SetByCode);
+    if (g_asActors) { swprintf(b, 32, L"%.2f", lim * 0.66 < 1.0 ? 1.0 : lim * 0.66); ((SetFn)(*(void***)g_asActors)[kVtSet])(g_asActors, b, ECVF_SetByCode); }
+    static int nLog; if (nLog++ < 20) Log("streaming: budget %.2f ms (frame %.2f ms)", lim, g_asEma);
+}
+
 static void Hk_EngineTick(void* loop)
 {
     TCapFrame(g_lastTick, g_tcLastMs);
@@ -174,6 +211,7 @@ static void Hk_EngineTick(void* loop)
             bool spk = ms >= thr && g_monitor;
             if (spk) { ++g_fspikes; ++g_fspikesTotal; PushSpike(g_lastTick, t.QuadPart, ms, g_medianMs, 'F'); }
             GpuFrame(spk, ms, g_medianMs);
+            AdaptStream(ms);
         }
         double now = double(t.QuadPart - g_qpc0.QuadPart) / double(g_qpf.QuadPart);
         if (g_nextFrameSummary == 0) g_nextFrameSummary = now + g_summarySec;

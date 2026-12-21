@@ -1,6 +1,6 @@
 <p align="center"><img src="FISTStutterFix_capa_github.png" alt="FISTStutterFix" width="100%"></p>
 
-# FISTStutterFix 1.15.20
+# FISTStutterFix 1.15.23
 
 **F.I.S.T.: Forged In Shadow Torch (Steam, Unreal Engine 4.26) · Windows + Linux / Steam Deck**
 
@@ -73,6 +73,7 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 - **Pre-warm:** loads the game's ~27k textures, meshes and materials once and keeps them in memory, so a new area doesn't have to create hundreds of resources in the same frame. Part of it loads up to 2 s before the menu and the rest finishes behind the first loading screen (~10 s in total).
 - **Automatic levels** for weaker PCs: full with 30 GB RAM and 15 GB VRAM or more, basic with 15 GB and 10 GB, off below that. It also stops by itself if RAM or VRAM get tight.
 - **Enemies, NPCs and music** (238 classes) loaded behind the first loading screen. Before, they froze the game for 17-45 ms when they showed up.
+- **Adaptive streaming budget:** the time spent loading each frame follows the real frame time (45% of it, 1-8 ms) and drops to the minimum for 1 s right after a spike, so a slow frame isn't followed by more loading.
 
 **Memory cleanup (Garbage Collection)**
 - The cleanup the game did on the first frame after each load (40-52 ms) now happens behind the loading screen.
@@ -90,6 +91,8 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 - Process and thread priority, no CPU power throttling (EcoQoS).
 - **Reflection captures without repeated waits:** when a new area loads, the game uploaded each reflection capture face by face and waited for the RHI thread 96 times per capture (20-35 ms spikes). Now it waits once (the upload takes ~7 ms).
 - **Grouped barriers:** during bursts of texture copies, the barriers recorded right after each copy are sent to the driver together in one call.
+- **AI navigation off the game thread:** the engine gathers the geometry for the enemies' navigation mesh asynchronously (`bDoFullyAsyncNavDataGathering`, written to the game's user Engine.ini). The navigation spike on area transitions dropped from ~33 ms to ~18 ms.
+- Animations updated in parallel, memory cleanup split into smaller tasks across the cores, a larger .pak read cache, and the game doesn't idle when it loses focus.
 - D3D12 and streaming tweaks that don't change the image, like larger memory pools, async release and occlusion without HZB.
 - Ray Tracing off, and the RT water caustics off (without RT it isn't visible and only cost time).
 - Forces DX12, even with `-dx11` in the launch options.
@@ -108,6 +111,8 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 | `[Carregamento] PreAquecer` | `1` | Turns the pre-warm on or off |
 | `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Pre-warm time before the menu |
 | `[Carregamento] ColetaDeLixoNoLoading` | `1` | Runs the memory cleanup behind the loading screen |
+| `[Carregamento] StreamingAdaptativo` | `1` | Loading time per frame follows the frame time (`0` = fixed) |
+| `[Motor] NavegacaoAssincrona` | `1` | AI navigation data gathered off the game thread (`0` = like the game, removes the Engine.ini line) |
 | `[Render] CubemapSemEspera` | `1` | Reflection captures uploaded with a single wait (`0` = like the game) |
 | `[Render] AgruparBarreiras` | `1` | Groups the barriers of texture copy bursts (`0` = like the game) |
 
@@ -117,16 +122,17 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 |---|---|---|
 | Median (free fps) | 5.05 ms | 5.0-6.4 ms (limiter dropped from 200 to 150 fps) |
 | 99% of frames under | 5.85 ms | ~15 ms (estimated) |
-| 99.9% of frames under | 6.0-9.0 ms | ~25-45 ms (estimated) |
+| 99.9% of frames under | 6.0-8.5 ms | ~25-45 ms (estimated) |
 | Spikes above 20 ms in game | ~1 per minute, only on area transitions | ~50 per minute at the start of a level (up to 129 ms) |
 
 Measured on an RTX 5090 at 4K. DX11 was measured in a short session (25 s of gameplay).
 
 ### What can still stutter
 
-A few short spikes (about 20-33 ms) can still show up on some area transitions. They come from the game itself, and removing them would change the image or how the game behaves:
-1. The AI computing navigation for the new area.
-2. The last remaining wait when a new area's reflection captures are uploaded (now about 20 ms at most, was 27-34 ms).
+A few short spikes (about 18-25 ms) can still show up on some area transitions. They come from the game itself, and removing them would change the image or how the game behaves:
+1. The last remaining wait when a new area's reflection captures are uploaded.
+2. The AI building navigation for the new area (now about 18 ms, was ~33 ms).
+3. Some of the game's own gameplay code and the first frames after a loading screen.
 
 ### Credits and licenses
 
@@ -201,6 +207,7 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 - **Pré-aquecimento:** carrega uma vez as cerca de 27 mil texturas, malhas e materiais do jogo e os mantém na memória. Assim, numa área nova o jogo não precisa criar centenas de recursos no mesmo quadro. Uma parte é carregada até 2 s antes do menu e o resto termina atrás da primeira tela de carregamento (~10 s no total).
 - **Níveis automáticos** para PCs mais fracos: completo com 30 GB de RAM e 15 GB de VRAM ou mais, básico com 15 GB e 10 GB, e desligado abaixo disso. Ele também para sozinho se a RAM ou a VRAM ficarem apertadas.
 - **Inimigos, NPCs e músicas** (238 classes) carregados atrás da primeira tela de carregamento. Antes, eles travavam o jogo de 17 a 45 ms quando apareciam.
+- **Streaming adaptativo:** o tempo de carregamento em cada quadro segue o tempo real do quadro (45% dele, de 1 a 8 ms) e cai para o mínimo por 1 s logo depois de um pico, para um quadro lento não ser seguido de mais carga.
 
 **Limpeza de memória (Garbage Collection)**
 - A limpeza que o jogo fazia no primeiro quadro depois de cada loading (40 a 52 ms) agora acontece ainda atrás da tela de carregamento.
@@ -218,6 +225,8 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 - Prioridade de processo e de threads, sem limitação de energia (EcoQoS) na CPU.
 - **Capturas de reflexo sem esperas repetidas:** ao carregar uma área nova, o jogo enviava cada captura de reflexo face por face e esperava a thread RHI 96 vezes por captura (picos de 20 a 35 ms). Agora espera uma vez só (o envio leva ~7 ms).
 - **Barreiras agrupadas:** nas rajadas de cópias de textura, as barreiras logo depois de cada cópia vão juntas numa chamada só ao driver.
+- **Navegação da IA fora da thread do jogo:** o motor junta a geometria da malha de navegação dos inimigos de forma assíncrona (`bDoFullyAsyncNavDataGathering`, gravado no Engine.ini do usuário). O pico da navegação nas travessias caiu de ~33 ms para ~18 ms.
+- Animações atualizadas em paralelo, limpeza de memória dividida em tarefas menores entre os núcleos, cache de leitura do .pak maior, e o jogo não fica ocioso quando perde o foco.
 - Ajustes do D3D12 e do streaming que não mudam a imagem, como pools de memória maiores, liberação assíncrona e oclusão sem HZB.
 - Ray Tracing desligado e a cáustica da água feita com RT desligada (sem RT ela não aparece e só gastava tempo).
 - Força o DX12, mesmo com `-dx11` nas opções de inicialização.
@@ -236,6 +245,8 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 | `[Carregamento] PreAquecer` | `1` | Liga ou desliga o pré-aquecimento |
 | `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Tempo de pré-aquecimento antes do menu |
 | `[Carregamento] ColetaDeLixoNoLoading` | `1` | Faz a limpeza de memória atrás da tela de carregamento |
+| `[Carregamento] StreamingAdaptativo` | `1` | Tempo de carregamento por quadro segue o tempo do quadro (`0` = fixo) |
+| `[Motor] NavegacaoAssincrona` | `1` | Dados da navegação da IA juntados fora da thread do jogo (`0` = como o jogo, tira a linha do Engine.ini) |
 | `[Render] CubemapSemEspera` | `1` | Capturas de reflexo enviadas com uma espera só (`0` = como o jogo) |
 | `[Render] AgruparBarreiras` | `1` | Agrupa as barreiras das rajadas de cópias de textura (`0` = como o jogo) |
 
@@ -245,16 +256,17 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 |---|---|---|
 | Mediana (fps livre) | 5,05 ms | 5,0 a 6,4 ms (o limitador caiu de 200 para 150 fps) |
 | 99% dos quadros abaixo de | 5,85 ms | ~15 ms (estimado) |
-| 99,9% dos quadros abaixo de | 6,0 a 9,0 ms | ~25 a 45 ms (estimado) |
+| 99,9% dos quadros abaixo de | 6,0 a 8,5 ms | ~25 a 45 ms (estimado) |
 | Picos acima de 20 ms em jogo | ~1 por minuto, só em travessias | ~50 por minuto no começo da fase (até 129 ms) |
 
 Medido numa RTX 5090 em 4K. O DX11 foi medido numa sessão curta (25 s de jogo).
 
 ### O que ainda pode engasgar
 
-Alguns picos curtos (cerca de 20 a 33 ms) ainda podem aparecer em algumas travessias. Eles vêm do próprio jogo, e removê-los mudaria a imagem ou o comportamento do jogo:
-1. A IA calculando a navegação da área nova.
-2. A última espera que sobrou no envio das capturas de reflexo da área nova (agora no máximo ~20 ms, antes 27 a 34 ms).
+Alguns picos curtos (cerca de 18 a 25 ms) ainda podem aparecer em algumas travessias. Eles vêm do próprio jogo, e removê-los mudaria a imagem ou o comportamento do jogo:
+1. A última espera que sobrou no envio das capturas de reflexo da área nova.
+2. A IA montando a navegação da área nova (agora ~18 ms, antes ~33 ms).
+3. Parte do código de gameplay do próprio jogo e os primeiros quadros depois de uma tela de carregamento.
 
 ### Créditos e licenças
 

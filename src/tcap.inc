@@ -6,7 +6,7 @@ static int g_tcOn, g_tcPeak = 1;
 static double g_tcFactor = 0.65, g_tcHold = 1.5, g_tcWin = 0.25, g_tcRamp = 0.5;
 static LONGLONG g_tcThresh = 32ll << 20;
 static volatile LONG64 g_tcBytes;
-static volatile LONG g_tcArmed;
+// g_tcArmed is declared in main.cpp (used by profiler.inc too)
 static double g_tcWinStart, g_tcUntil, g_tcBaseMs, g_tcNextLog;
 static bool g_tcActive;
 static LONG g_tcTrigRead, g_tcTrigPeak, g_tcTrigPkg, g_tcFrames, g_tcPkgMax;

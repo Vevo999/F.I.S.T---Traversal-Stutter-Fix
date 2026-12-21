@@ -17,12 +17,45 @@ static CubeLockRT_t o_CubeLockRT; static CubeUnlockRT_t o_CubeUnlockRT; static U
 static DWORD g_cubeTid; static void* g_cubeCmd; static bool g_cubeSynced;
 static LONG64 g_cubeFlushes, g_cubeSkipped, g_cubeUploads; static double g_cubeMs, g_cubeWorstMs;
 
+
+// 1.15.22 [Render] CubemapNaThreadRHI: the upload no longer waits for the RHI thread at all. Each write-only face lock
+// gets a CPU buffer (FloatRGBA, CubemapSize >> mip pixels per row, read from FReflectionCaptureData at +0), and the
+// unlock queues one RHI command (same layout as the engine's ALLOC_COMMAND: vtable, Next at +8; list CommandLink at +8,
+// NumCommands at +0x14) that does the real Lock / copy / Unlock on the RHI thread, in order before any later draw.
+struct CubeCmd { void** vt; CubeCmd* next; void* tex; UINT face, arr, mip, w; uint8_t* buf; };
+struct CubePend { void* tex; UINT face, arr, mip, w; uint8_t* buf; };
+static CubePend g_cubePend[8]; static int g_cubeDefer = -1, g_cubeSize; static LONG64 g_cubeQueued, g_cubeRhiFail;
+static void CubeCmdExec(CubeCmd* c, void* list, void* ctx)
+{
+    void* rhi = *(void**)(g_base + 0x8895E88);
+    void** vt = rhi ? *(void***)rhi : nullptr;
+    UINT stride = 0; uint8_t* dst = vt ? (uint8_t*)((CubeLock_t)vt[0x2D8 / 8])(rhi, c->tex, c->face, c->arr, c->mip, 1, &stride, false) : nullptr;
+    if (dst) {
+        UINT row = c->w * 8;
+        for (UINT y = 0; y < c->w; ++y) memcpy(dst + (size_t)y * stride, c->buf + (size_t)y * row, row);
+        ((CubeUnlock_t)vt[0x2E0 / 8])(rhi, c->tex, c->face, c->arr, c->mip, false);
+    } else ++g_cubeRhiFail;
+    free(c->buf); free(c);
+}
+static void* g_cubeCmdVt[1] = { (void*)CubeCmdExec };
+static bool CubeDeferOk(void* cmd) { return g_cubeDefer == 1 && g_cubeTid == GetCurrentThreadId() && g_cubeSize > 0 && cmd; }
+
 static inline bool CubeCanSkip(void* cmd)
 {
     return g_cubeTid == GetCurrentThreadId() && g_cubeSynced && cmd == g_cubeCmd && *(const uint32_t*)((const uint8_t*)cmd + 0x14) == 0;
 }
 static void* Hk_CubeLockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr, UINT mip, UINT mode, UINT* stride, bool tail)
 {
+    if (CubeDeferOk(cmd) && mode == 1 && !tail && stride && (g_cubeSize >> mip) > 0) {
+        for (auto& p : g_cubePend) if (!p.buf) {
+            UINT w = (UINT)(g_cubeSize >> mip);
+            p.buf = (uint8_t*)malloc((size_t)w * w * 8);
+            if (!p.buf) break;
+            p.tex = tex; p.face = face; p.arr = arr; p.mip = mip; p.w = w;
+            *stride = w * 8;
+            return p.buf;
+        }
+    }
     if (CubeCanSkip(cmd)) {
         ++g_cubeSkipped;
         void** vt = *(void***)rhi;
@@ -34,6 +67,17 @@ static void* Hk_CubeLockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr,
 }
 static void Hk_CubeUnlockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr, UINT mip, bool tail)
 {
+    if (g_cubeDefer == 1) for (auto& p : g_cubePend) if (p.buf && p.tex == tex && p.face == face && p.arr == arr && p.mip == mip) {
+        CubeCmd* c = (CubeCmd*)malloc(sizeof(CubeCmd));
+        if (!c) { free(p.buf); p.buf = nullptr; return; }
+        c->vt = g_cubeCmdVt; c->next = nullptr; c->tex = tex; c->face = face; c->arr = arr; c->mip = mip; c->w = p.w; c->buf = p.buf;
+        p.buf = nullptr;
+        uint8_t* L = (uint8_t*)cmd;
+        CubeCmd*** link = (CubeCmd***)(L + 8);
+        **link = c; *link = &c->next; ++*(uint32_t*)(L + 0x14);
+        ++g_cubeQueued;
+        return;
+    }
     if (CubeCanSkip(cmd)) {
         ++g_cubeSkipped;
         void** vt = *(void***)rhi;
@@ -47,14 +91,17 @@ static void Hk_UploadCap(void* scene, void* data, void* comp)
 {
     LARGE_INTEGER a, b; QueryPerformanceCounter(&a);
     LONG64 f0 = g_cubeFlushes, s0 = g_cubeSkipped;
+    { int sz = data ? *(const int*)data : 0; g_cubeSize = (sz >= 1 && sz <= 4096 && !(sz & (sz - 1))) ? sz : 0; }
+    if (g_cubeDefer < 0) { g_cubeDefer = IniInt(L"Render", L"CubemapNaThreadRHI", 0) ? 1 : 0; Log("cube: upload on the RHI thread %s ([Render] CubemapNaThreadRHI)", g_cubeDefer ? "on" : "off"); }
     g_cubeSynced = false; g_cubeCmd = nullptr; g_cubeTid = GetCurrentThreadId();
     o_UploadCap(scene, data, comp);
     g_cubeTid = 0; g_cubeSynced = false; g_cubeCmd = nullptr;
+    for (auto& p : g_cubePend) if (p.buf) { free(p.buf); p.buf = nullptr; }   // a lock without its unlock (should not happen)
     QueryPerformanceCounter(&b);
     double ms = double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_qpf.QuadPart);
     ++g_cubeUploads; g_cubeMs += ms; if (ms > g_cubeWorstMs) g_cubeWorstMs = ms;
     static int nLog; if (ms >= 2.0 && nLog++ < 40)
-        Log("cube: reflection capture upload %.1f ms (RHI flushes %lld, skipped %lld)", ms, g_cubeFlushes - f0, g_cubeSkipped - s0);
+        Log("cube: reflection capture upload %.1f ms (RHI flushes %lld, skipped %lld, queued to the RHI thread %lld, size %d)", ms, g_cubeFlushes - f0, g_cubeSkipped - s0, g_cubeQueued, g_cubeSize);
 }
 static void InstallCubeFix()
 {
@@ -72,6 +119,6 @@ static void InstallCubeFix()
 static void CubeReport()
 {
     if (!g_cubeUploads) return;
-    Log("cube: %lld reflection capture uploads, %.1f ms in all (worst %.1f ms), RHI flushes %lld, skipped %lld",
-        g_cubeUploads, g_cubeMs, g_cubeWorstMs, g_cubeFlushes, g_cubeSkipped);
+    Log("cube: %lld reflection capture uploads, %.1f ms in all (worst %.1f ms), RHI flushes %lld, skipped %lld, faces queued to the RHI thread %lld (failed %lld)",
+        g_cubeUploads, g_cubeMs, g_cubeWorstMs, g_cubeFlushes, g_cubeSkipped, g_cubeQueued, g_cubeRhiFail);
 }

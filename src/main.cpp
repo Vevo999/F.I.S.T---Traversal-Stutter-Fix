@@ -1,3 +1,4 @@
+#include <cmath>
 // FISTStutterFix 1.0 - traversal stutter reduction for F.I.S.T.: Forged In Shadow Torch (UE 4.26, Steam)
 // Loaded as an .asi plugin by Ultimate ASI Loader (dsound.dll / version.dll / winmm.dll ...).
 #define WIN32_LEAN_AND_MEAN
@@ -15,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.15.20"
+#define FIX_VERSION "1.15.23"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -382,6 +383,7 @@ static BOOL WINAPI Hk_PeekMessageW(LPMSG msg, HWND wnd, UINT a, UINT b, UINT rm)
 }
 
 static void CubeReport(); static void BarReport();
+static volatile LONG g_tcArmed;
 #include "profiler.inc"
 #include "pace.inc"
 #include "tcap.inc"
@@ -390,6 +392,7 @@ static void CubeReport(); static void BarReport();
 #include "preload.inc"
 #include "gputrace.inc"
 #include "cube.inc"
+#include "engineini.inc"
 
 // ---------------------------------------------------------------- CPU
 static int PrioValue(int lvl) { return lvl >= 2 ? THREAD_PRIORITY_HIGHEST : lvl == 1 ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL; }
@@ -658,6 +661,7 @@ static void Init()
         if (th2) CloseHandle(th2);
     }
 
+    WriteEngineIni();
     InstallPace();
     InstallCubeFix();
     if (PatchIat("USER32.dll", "PeekMessageW", (void*)Hk_PeekMessageW, (void**)&o_PeekMessageW)) Log("hook: game thread frame hook on");
