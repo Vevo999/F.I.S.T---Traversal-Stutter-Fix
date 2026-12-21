@@ -4,131 +4,7 @@
 
 **F.I.S.T.: Forged In Shadow Torch (Steam, Unreal Engine 4.26) · Windows + Linux / Steam Deck**
 
-[Português](#português) · [English](#english)
-
----
-
-## Português
-
-### O que é
-
-O FISTStutterFix é um mod (arquivo `.asi`) que reduz os engasgos do F.I.S.T.: os *traversal stutters* ao entrar numa área nova, os travamentos de carregamento e os picos de frametime. **A imagem não muda.** Ele só mexe em como o jogo carrega, limpa a memória e entrega os quadros. As únicas exceções são três escolhas visuais opcionais, explicadas abaixo.
-
-É **uma versão só**, feita para **DX12 sem Ray Tracing**, e funciona no **Windows** e no **Linux / Steam Deck** (Proton).
-
-### Recomendações
-
-| Ajuste | Recomendado | Por quê |
-|---|---|---|
-| **API** | **DX12** (o fix já força) | O DX12 tem o frametime mais estável. Veja a tabela abaixo |
-| **Ray Tracing** | **Desligado** (o fix já desliga) | Com RT o jogo teve ~3x mais picos, de 17 a 42 ms, ao entrar em áreas novas |
-| **Frame Generation (DLSS-G)** | **Desligado** | O limitador conta os quadros do jogo, e o FG dobraria o número na tela, saindo da faixa do VRR. Todos os testes foram feitos sem FG |
-| **VRR (G-Sync / FreeSync)** | **Ligado** no painel da placa de vídeo | O fix limita o fps a 95% da taxa do monitor para ficar sempre dentro do VRR |
-| **Outros limitadores** | **Desligados** (RTSS, Special K, limite do driver) | Para não brigarem com o limitador do fix |
-| **V-Sync do jogo** | Desligado | Com VRR o limitador do fix já segura o ritmo |
-| **[SCSKiller](https://github.com/BlueHeisenberg/SCSKiller)** (mod separado, opcional) | **Instalar junto** | Pré-compila os shaders do DX12 e guarda num cache, tirando os engasgos de compilação de shader. Funciona junto com este fix (ele usa `d3d12.dll`, e este fix usa `dsound.dll`). Baixe na página do autor; ele não vem neste pacote |
-
-**Limite de fps (`[Ritmo] LimiteHz` no ini):**
-
-| Valor | Resultado |
-|---|---|
-| `0` (padrão) | Livre até 95% da taxa do monitor, no máximo 200 fps (o máximo do jogo). Ex.: 240 Hz → 200 fps |
-| `144` | 136 fps (5% abaixo de 144, dentro do VRR) |
-| `165` | 156 fps |
-| outro número | 95% desse valor, sem passar de 95% da taxa do monitor |
-
-Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica estável até o próximo mapa, em vez de oscilar.
-
-**Por que não tem versão com Ray Tracing nem DX11:**
-- **Ray Tracing:** foi testado a fundo e teve muitos picos de engasgo, cerca de 3 vezes mais que o DX12 sem RT, quase todos ao entrar em áreas novas (17 a 42 ms). Eles vêm do próprio ray tracing do jogo, que constrói as estruturas de RT, copia milhares de texturas e espera a placa de vídeo. Não dá para tirar esses picos sem mudar a imagem.
-- **DX11:** recebeu os mesmos ajustes, mas no teste deu cerca de 50 picos por minuto (até 129 ms). A maior parte vem do driver de vídeo: no DX11 ele compila shaders na hora em que aparecem e espera a placa de vídeo a cada quadro com o DLSS. Isso fica fora do alcance do fix.
-
-### Instalação (Windows)
-
-1. Abra a pasta do jogo: na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais**.
-2. Copie a pasta `ZingangGame` do pacote para dentro da pasta do jogo e aceite substituir os arquivos.
-3. Os arquivos vão parar em `ZingangGame\Binaries\Win64\`:
-   - `FISTStutterFix.asi`: o fix
-   - `FISTStutterFix.ini`: as configurações (em português, com comentários)
-   - `FISTStutterFix_warm.txt`: a lista do pré-aquecimento
-   - `dsound.dll`: o Ultimate ASI Loader, que carrega o `.asi`
-4. Abra o jogo. O arquivo `FISTStutterFix.log` aparece na mesma pasta e mostra o que o fix fez.
-
-**Desinstalar:** apague esses 4 arquivos.
-
-### Instalação (Linux / Steam Deck)
-
-1. Na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais** e copie a pasta `ZingangGame` do pacote para lá, como no Windows. Caminho comum: `~/.steam/steam/steamapps/common/FISTGame/` (Steam em Flatpak: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
-2. Em **Propriedades** > **Geral** > **Opções de inicialização**, coloque:
-   `WINEDLLOVERRIDES="dsound=n,b" %command%`
-   Isso faz o Proton usar o `dsound.dll` do pacote, que carrega o fix.
-3. Use o Proton normal (Experimental ou 9/10). O jogo roda em DX12 pelo VKD3D-Proton.
-4. **Steam Deck:** no Modo Jogo, o limite do fix segue a taxa da tela (90 Hz no OLED → 85 fps, 60 Hz no LCD → 57 fps). Se preferir usar o limitador do próprio Deck, coloque `FpsFixo=0` no ini.
-5. **Lutris / Heroic:** crie a variável de ambiente `WINEDLLOVERRIDES` com o valor `dsound=n,b` nas configurações do jogo.
-
-### O que o fix faz
-
-**Carregamento**
-- **Thread de carregamento assíncrona** (`-AsyncLoadingThread`): os pacotes são lidos e montados fora da thread do jogo. Isso tirou os travamentos de 100 a 500 ms ao carregar áreas.
-- **Pré-aquecimento:** carrega uma vez as cerca de 27 mil texturas, malhas e materiais do jogo e os mantém na memória. Assim, numa área nova o jogo não precisa criar centenas de recursos no mesmo quadro. Uma parte é carregada até 2 s antes do menu e o resto termina atrás da primeira tela de carregamento (~10 s no total).
-- **Níveis automáticos** para PCs mais fracos: completo com 30 GB de RAM e 15 GB de VRAM ou mais, básico com 15 GB e 10 GB, e desligado abaixo disso. Ele também para sozinho se a RAM ou a VRAM ficarem apertadas.
-- **Inimigos, NPCs e músicas** (238 classes) carregados atrás da primeira tela de carregamento. Antes, eles travavam o jogo de 17 a 45 ms quando apareciam.
-
-**Limpeza de memória (Garbage Collection)**
-- A limpeza que o jogo fazia no primeiro quadro depois de cada loading (40 a 52 ms) agora acontece ainda atrás da tela de carregamento.
-- Fim da limpeza a cada área que sai (picos de ~20 ms a cada 5 s).
-- Limpeza a cada 15 min em vez de 2. Por segurança, ela volta a ser frequente se a RAM livre cair abaixo de 8 GB.
-
-**Ritmo dos quadros (frame pacing)**
-- **Limitador de precisão** no nível do RTSS e do Special K: timer de alta resolução mais espera ativa, com erro médio de 0,1 µs. Um quadro atrasado não gera "correria" nos seguintes.
-- **Limite automático** de 95% da taxa do monitor, recalculado a cada mapa, no máximo 200 fps.
-- **Limite adaptativo** que só desce, para a linha ficar estável.
-- Timer do Windows em 0,5 ms e `Sleep` preciso para as esperas do jogo.
-
-**Outros**
-- **Cache das informações do monitor:** o jogo relia o EDID e a lista de resoluções do monitor várias vezes durante o jogo (até 150 ms por vez).
-- Prioridade de processo e de threads, sem limitação de energia (EcoQoS) na CPU.
-- Ajustes do D3D12 e do streaming que não mudam a imagem, como pools de memória maiores, liberação assíncrona e oclusão sem HZB.
-- Ray Tracing desligado e a cáustica da água feita com RT desligada (sem RT ela não aparece e só gastava tempo).
-- Força o DX12, mesmo com `-dx11` nas opções de inicialização.
-
-**Escolhas visuais (opcionais, no ini):** `r.MotionBlur.Max=0` (sem motion blur), `r.SceneColorFringeQuality=0` (sem aberração cromática) e `r.MaxAnisotropy=16` (filtro anisotrópico 16x). Apague as linhas no ini se preferir como o jogo vem.
-
-### Opções principais do ini
-
-| Seção / chave | Padrão | O que faz |
-|---|---|---|
-| `[Ritmo] LimiteHz` | `0` | `144` / `165` / ... = limite 5% abaixo desse valor (ver Recomendações) |
-| `[Ritmo] FpsFixo` | `auto` | `auto` = PorcentoHz% da taxa do monitor. Um número = limite fixo. `0` = sem limite |
-| `[Ritmo] PorcentoHz` | `95` | Porcentagem da taxa do monitor usada como teto |
-| `[Ritmo] FpsMaximo` | `200` | Teto do modo livre (o jogo não passa de 200) |
-| `[Ritmo] Adaptativo` | `1` | Limite estável que só desce quando o PC não acompanha |
-| `[Carregamento] PreAquecer` | `1` | Liga ou desliga o pré-aquecimento |
-| `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Tempo de pré-aquecimento antes do menu |
-| `[Carregamento] ColetaDeLixoNoLoading` | `1` | Faz a limpeza de memória atrás da tela de carregamento |
-
-### Frametime: DX12 sem RT x DX11 (ms)
-
-| Medida | DX12 sem RT (esta versão) | DX11 (descartado) |
-|---|---|---|
-| Mediana (fps livre) | 5,05 ms | 5,0 a 6,4 ms (o limitador caiu de 200 para 150 fps) |
-| 99% dos quadros abaixo de | 5,85 ms | ~15 ms (estimado) |
-| 99,9% dos quadros abaixo de | 6,0 a 9,0 ms | ~25 a 45 ms (estimado) |
-| Picos acima de 20 ms em jogo | ~1 por minuto, só em travessias | ~50 por minuto no começo da fase (até 129 ms) |
-
-Medido numa RTX 5090 em 4K. O DX11 foi medido numa sessão curta (25 s de jogo).
-
-### O que ainda pode engasgar
-
-Dois picos curtos (20 a 35 ms) podem aparecer em algumas travessias. Eles vêm do próprio motor do jogo, e removê-los mudaria a imagem ou o comportamento do jogo:
-1. O envio das capturas de reflexo da área nova para a placa de vídeo.
-2. A IA calculando a navegação da área nova.
-
-### Créditos e licenças
-
-- [MinHook](https://github.com/TsudaKageyu/minhook) (licença BSD 2-Clause)
-- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (licença MIT, incluída)
-- Recomendado junto: [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller), de BlueHeisenberg (não incluído)
+[English](#english) · [Português](#português)
 
 ---
 
@@ -253,3 +129,127 @@ Two short spikes (20-35 ms) can show up on some area transitions. They come from
 - [MinHook](https://github.com/TsudaKageyu/minhook) (BSD 2-Clause license)
 - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (MIT license, included)
 - Recommended alongside: [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller) by BlueHeisenberg (not included)
+
+---
+
+## Português
+
+### O que é
+
+O FISTStutterFix é um mod (arquivo `.asi`) que reduz os engasgos do F.I.S.T.: os *traversal stutters* ao entrar numa área nova, os travamentos de carregamento e os picos de frametime. **A imagem não muda.** Ele só mexe em como o jogo carrega, limpa a memória e entrega os quadros. As únicas exceções são três escolhas visuais opcionais, explicadas abaixo.
+
+É **uma versão só**, feita para **DX12 sem Ray Tracing**, e funciona no **Windows** e no **Linux / Steam Deck** (Proton).
+
+### Recomendações
+
+| Ajuste | Recomendado | Por quê |
+|---|---|---|
+| **API** | **DX12** (o fix já força) | O DX12 tem o frametime mais estável. Veja a tabela abaixo |
+| **Ray Tracing** | **Desligado** (o fix já desliga) | Com RT o jogo teve ~3x mais picos, de 17 a 42 ms, ao entrar em áreas novas |
+| **Frame Generation (DLSS-G)** | **Desligado** | O limitador conta os quadros do jogo, e o FG dobraria o número na tela, saindo da faixa do VRR. Todos os testes foram feitos sem FG |
+| **VRR (G-Sync / FreeSync)** | **Ligado** no painel da placa de vídeo | O fix limita o fps a 95% da taxa do monitor para ficar sempre dentro do VRR |
+| **Outros limitadores** | **Desligados** (RTSS, Special K, limite do driver) | Para não brigarem com o limitador do fix |
+| **V-Sync do jogo** | Desligado | Com VRR o limitador do fix já segura o ritmo |
+| **[SCSKiller](https://github.com/BlueHeisenberg/SCSKiller)** (mod separado, opcional) | **Instalar junto** | Pré-compila os shaders do DX12 e guarda num cache, tirando os engasgos de compilação de shader. Funciona junto com este fix (ele usa `d3d12.dll`, e este fix usa `dsound.dll`). Baixe na página do autor; ele não vem neste pacote |
+
+**Limite de fps (`[Ritmo] LimiteHz` no ini):**
+
+| Valor | Resultado |
+|---|---|
+| `0` (padrão) | Livre até 95% da taxa do monitor, no máximo 200 fps (o máximo do jogo). Ex.: 240 Hz → 200 fps |
+| `144` | 136 fps (5% abaixo de 144, dentro do VRR) |
+| `165` | 156 fps |
+| outro número | 95% desse valor, sem passar de 95% da taxa do monitor |
+
+Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica estável até o próximo mapa, em vez de oscilar.
+
+**Por que não tem versão com Ray Tracing nem DX11:**
+- **Ray Tracing:** foi testado a fundo e teve muitos picos de engasgo, cerca de 3 vezes mais que o DX12 sem RT, quase todos ao entrar em áreas novas (17 a 42 ms). Eles vêm do próprio ray tracing do jogo, que constrói as estruturas de RT, copia milhares de texturas e espera a placa de vídeo. Não dá para tirar esses picos sem mudar a imagem.
+- **DX11:** recebeu os mesmos ajustes, mas no teste deu cerca de 50 picos por minuto (até 129 ms). A maior parte vem do driver de vídeo: no DX11 ele compila shaders na hora em que aparecem e espera a placa de vídeo a cada quadro com o DLSS. Isso fica fora do alcance do fix.
+
+### Instalação (Windows)
+
+1. Abra a pasta do jogo: na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais**.
+2. Copie a pasta `ZingangGame` do pacote para dentro da pasta do jogo e aceite substituir os arquivos.
+3. Os arquivos vão parar em `ZingangGame\Binaries\Win64\`:
+   - `FISTStutterFix.asi`: o fix
+   - `FISTStutterFix.ini`: as configurações (em português, com comentários)
+   - `FISTStutterFix_warm.txt`: a lista do pré-aquecimento
+   - `dsound.dll`: o Ultimate ASI Loader, que carrega o `.asi`
+4. Abra o jogo. O arquivo `FISTStutterFix.log` aparece na mesma pasta e mostra o que o fix fez.
+
+**Desinstalar:** apague esses 4 arquivos.
+
+### Instalação (Linux / Steam Deck)
+
+1. Na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais** e copie a pasta `ZingangGame` do pacote para lá, como no Windows. Caminho comum: `~/.steam/steam/steamapps/common/FISTGame/` (Steam em Flatpak: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
+2. Em **Propriedades** > **Geral** > **Opções de inicialização**, coloque:
+   `WINEDLLOVERRIDES="dsound=n,b" %command%`
+   Isso faz o Proton usar o `dsound.dll` do pacote, que carrega o fix.
+3. Use o Proton normal (Experimental ou 9/10). O jogo roda em DX12 pelo VKD3D-Proton.
+4. **Steam Deck:** no Modo Jogo, o limite do fix segue a taxa da tela (90 Hz no OLED → 85 fps, 60 Hz no LCD → 57 fps). Se preferir usar o limitador do próprio Deck, coloque `FpsFixo=0` no ini.
+5. **Lutris / Heroic:** crie a variável de ambiente `WINEDLLOVERRIDES` com o valor `dsound=n,b` nas configurações do jogo.
+
+### O que o fix faz
+
+**Carregamento**
+- **Thread de carregamento assíncrona** (`-AsyncLoadingThread`): os pacotes são lidos e montados fora da thread do jogo. Isso tirou os travamentos de 100 a 500 ms ao carregar áreas.
+- **Pré-aquecimento:** carrega uma vez as cerca de 27 mil texturas, malhas e materiais do jogo e os mantém na memória. Assim, numa área nova o jogo não precisa criar centenas de recursos no mesmo quadro. Uma parte é carregada até 2 s antes do menu e o resto termina atrás da primeira tela de carregamento (~10 s no total).
+- **Níveis automáticos** para PCs mais fracos: completo com 30 GB de RAM e 15 GB de VRAM ou mais, básico com 15 GB e 10 GB, e desligado abaixo disso. Ele também para sozinho se a RAM ou a VRAM ficarem apertadas.
+- **Inimigos, NPCs e músicas** (238 classes) carregados atrás da primeira tela de carregamento. Antes, eles travavam o jogo de 17 a 45 ms quando apareciam.
+
+**Limpeza de memória (Garbage Collection)**
+- A limpeza que o jogo fazia no primeiro quadro depois de cada loading (40 a 52 ms) agora acontece ainda atrás da tela de carregamento.
+- Fim da limpeza a cada área que sai (picos de ~20 ms a cada 5 s).
+- Limpeza a cada 15 min em vez de 2. Por segurança, ela volta a ser frequente se a RAM livre cair abaixo de 8 GB.
+
+**Ritmo dos quadros (frame pacing)**
+- **Limitador de precisão** no nível do RTSS e do Special K: timer de alta resolução mais espera ativa, com erro médio de 0,1 µs. Um quadro atrasado não gera "correria" nos seguintes.
+- **Limite automático** de 95% da taxa do monitor, recalculado a cada mapa, no máximo 200 fps.
+- **Limite adaptativo** que só desce, para a linha ficar estável.
+- Timer do Windows em 0,5 ms e `Sleep` preciso para as esperas do jogo.
+
+**Outros**
+- **Cache das informações do monitor:** o jogo relia o EDID e a lista de resoluções do monitor várias vezes durante o jogo (até 150 ms por vez).
+- Prioridade de processo e de threads, sem limitação de energia (EcoQoS) na CPU.
+- Ajustes do D3D12 e do streaming que não mudam a imagem, como pools de memória maiores, liberação assíncrona e oclusão sem HZB.
+- Ray Tracing desligado e a cáustica da água feita com RT desligada (sem RT ela não aparece e só gastava tempo).
+- Força o DX12, mesmo com `-dx11` nas opções de inicialização.
+
+**Escolhas visuais (opcionais, no ini):** `r.MotionBlur.Max=0` (sem motion blur), `r.SceneColorFringeQuality=0` (sem aberração cromática) e `r.MaxAnisotropy=16` (filtro anisotrópico 16x). Apague as linhas no ini se preferir como o jogo vem.
+
+### Opções principais do ini
+
+| Seção / chave | Padrão | O que faz |
+|---|---|---|
+| `[Ritmo] LimiteHz` | `0` | `144` / `165` / ... = limite 5% abaixo desse valor (ver Recomendações) |
+| `[Ritmo] FpsFixo` | `auto` | `auto` = PorcentoHz% da taxa do monitor. Um número = limite fixo. `0` = sem limite |
+| `[Ritmo] PorcentoHz` | `95` | Porcentagem da taxa do monitor usada como teto |
+| `[Ritmo] FpsMaximo` | `200` | Teto do modo livre (o jogo não passa de 200) |
+| `[Ritmo] Adaptativo` | `1` | Limite estável que só desce quando o PC não acompanha |
+| `[Carregamento] PreAquecer` | `1` | Liga ou desliga o pré-aquecimento |
+| `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Tempo de pré-aquecimento antes do menu |
+| `[Carregamento] ColetaDeLixoNoLoading` | `1` | Faz a limpeza de memória atrás da tela de carregamento |
+
+### Frametime: DX12 sem RT x DX11 (ms)
+
+| Medida | DX12 sem RT (esta versão) | DX11 (descartado) |
+|---|---|---|
+| Mediana (fps livre) | 5,05 ms | 5,0 a 6,4 ms (o limitador caiu de 200 para 150 fps) |
+| 99% dos quadros abaixo de | 5,85 ms | ~15 ms (estimado) |
+| 99,9% dos quadros abaixo de | 6,0 a 9,0 ms | ~25 a 45 ms (estimado) |
+| Picos acima de 20 ms em jogo | ~1 por minuto, só em travessias | ~50 por minuto no começo da fase (até 129 ms) |
+
+Medido numa RTX 5090 em 4K. O DX11 foi medido numa sessão curta (25 s de jogo).
+
+### O que ainda pode engasgar
+
+Dois picos curtos (20 a 35 ms) podem aparecer em algumas travessias. Eles vêm do próprio motor do jogo, e removê-los mudaria a imagem ou o comportamento do jogo:
+1. O envio das capturas de reflexo da área nova para a placa de vídeo.
+2. A IA calculando a navegação da área nova.
+
+### Créditos e licenças
+
+- [MinHook](https://github.com/TsudaKageyu/minhook) (licença BSD 2-Clause)
+- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (licença MIT, incluída)
+- Recomendado junto: [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller), de BlueHeisenberg (não incluído)
