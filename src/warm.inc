@@ -1,0 +1,134 @@
+// ---------------------------------------------------------------- pre-warm (pre-aquecimento)
+// Every texture, static mesh and material of the game (list FISTStutterFix_warm.txt, generated from the game's
+// own pak index) is loaded once and kept in memory. Traversal then only links already-created GPU resources
+// instead of creating hundreds of textures/meshes in the same frame (the 5-10k texture copy bursts in the logs).
+// Done while the main menu is shown (a few ms per frame, menu stays responsive) and the rest behind the
+// loading screen of the first gameplay map. Only the always-resident mips are created; high mips keep streaming.
+static std::vector<std::wstring>* g_warm;
+static size_t g_warmNext, g_warmOk, g_warmBad;
+static int g_warmOn, g_warmBudgetMs = 0, g_warmPreMenuMs = 0, g_warmLevel = 2;   // 1 basic, 2 full
+static bool g_warmMemStop;
+static volatile LONG g_warmInMenu;
+static double g_warmMs;
+
+static void WarmLoadList()
+{
+    wchar_t path[MAX_PATH]; swprintf(path, MAX_PATH, L"%lsFISTStutterFix_warm.txt", g_dir);
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) { Log("warm: FISTStutterFix_warm.txt not found, pre-warm off"); return; }
+    DWORD sz = GetFileSize(f, nullptr), rd = 0;
+    std::string buf(sz, '\0');
+    ReadFile(f, &buf[0], sz, &rd, nullptr); CloseHandle(f);
+    g_warm = new std::vector<std::wstring>;
+    size_t p = 0;
+    while (p < rd) {
+        size_t e = buf.find('\n', p); if (e == std::string::npos) e = rd;
+        std::string l = buf.substr(p, e - p); p = e + 1;
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (l.rfind("; END_BASIC", 0) == 0 && g_warmLevel < 2) break;
+        if (l.size() < 8 || l[0] != '/') continue;
+        g_warm->push_back(std::wstring(l.begin(), l.end()));
+    }
+    Log("warm: %u items in the pre-warm list (level %s)", (unsigned)g_warm->size(), g_warmLevel >= 2 ? "full" : "basic");
+}
+
+// safety: stop the pre-warm if the PC is running low on RAM or video memory
+static bool WarmMemOk()
+{
+    MEMORYSTATUSEX ms = { sizeof ms }; GlobalMemoryStatusEx(&ms);
+    ULONGLONG avail = ms.ullAvailPhys >> 20, total = ms.ullTotalPhys >> 20;
+    if (avail < 3000 || avail < total / 6) { Log("warm: stopped early, only %llu MB of RAM free (of %llu MB)", avail, total); return false; }
+    int use = 0, budget = 0; VramNow(use, budget);
+    if (budget > 0 && use > budget * 80 / 100) { Log("warm: stopped early, video memory %d MB of %d MB available to the game", use, budget); return false; }
+    return true;
+}
+
+// 1.15.19: only plain data assets go into a batch. A Blueprint requested in a batch can be created before its parent
+// Blueprint class exists ("Could not find SuperStruct BP_MovePathway_C to create BP_MovingBG_C" = Fatal Error in
+// 1.15.18). Those load one by one through StaticLoadObject, which was always safe.
+static bool WarmBatchSafe(const std::wstring& path)
+{
+    size_t sl = path.rfind(L'/'); size_t dot = path.find(L'.', sl == std::wstring::npos ? 0 : sl);
+    std::wstring n = path.substr(sl == std::wstring::npos ? 0 : sl + 1, dot == std::wstring::npos ? std::wstring::npos : dot - sl - 1);
+    if (n.size() > 10 && n.compare(n.size() - 10, 10, L"_BuiltData") == 0) return true;
+    static const wchar_t* ok[] = { L"T_", L"t_", L"TX_", L"MI_", L"M_", L"MF_", L"ML_", L"SM_", L"SK_", L"A_", L"S_", L"Mesh_" };
+    for (const wchar_t* p : ok) { size_t k = wcslen(p); if (n.size() > k && n.compare(0, k, p) == 0) return true; }
+    return false;
+}
+
+// loads entries until budgetMs is used (0 = all). Game thread only.
+static void WarmStep(double budgetMs)
+{
+    if (!g_warm || g_warmNext >= g_warm->size() || !o_StaticLoadObject) return;
+    static void* objCls; if (!objCls) objCls = ((void* (*)())(g_base + 0x47B6860))();
+    LARGE_INTEGER a, b; QueryPerformanceCounter(&a);
+    InterlockedExchange(&g_inSyncLoad, 1);
+    static int batchN = -1; if (batchN < 0) batchN = IniInt(L"Carregamento", L"PreAquecerEmLote", 0) ? IniInt(L"Carregamento", L"PreAquecerLoteItens", 512) : 0;
+    // 1.15.10 batch: the 1.15.7 trick (skipping the flush inside StaticLoadObject) crashed, because the engine then
+    // falls back to its old blocking loader. Now the packages are requested the official way, through the loader's
+    // own LoadPackage (FAsyncLoadingThread vtable slot 4, the same call LoadPackageAsync makes), one FlushLoading(-1)
+    // waits for the whole batch, then StaticLoadObject only finds the objects already in memory and roots them.
+    typedef int (*LoadPkgFn)(void*, const void*, const void*, const wchar_t*, void*, uint32_t, int32_t, int32_t, const void*);
+    if (batchN > 0 && !g_tcAlt && g_warmNext < g_warm->size()) {   // one normal load makes the engine call FlushLoading -> loader found
+        void* obj = o_StaticLoadObject(objCls, nullptr, (*g_warm)[g_warmNext++].c_str(), nullptr, 0x2010, nullptr, true, nullptr);
+        if (obj) { RootObject(obj); ++g_warmOk; } else ++g_warmBad;
+    }
+    void** vt = g_tcAlt ? *(void***)g_tcAlt : nullptr;
+    bool vtOk = vt && vt[10] == (void*)(g_base + 0x4605FA0) && vt[4] == (void*)(g_base + 0x460BD40);
+    static int vtLogged; if (batchN > 0 && !vtOk && vtLogged < 2) { ++vtLogged; Log("warm: batch mode not available (loader %p, slot4 %llX, slot10 %llX), loading one by one", g_tcAlt, vt ? (unsigned long long)((uint8_t*)vt[4] - g_base) : 0ull, vt ? (unsigned long long)((uint8_t*)vt[10] - g_base) : 0ull); }
+    if (batchN > 0 && vtOk && o_TcFlush && (budgetMs <= 0 || budgetMs >= 1000)) {
+        LoadPkgFn loadPkg = (LoadPkgFn)vt[4];
+        while (g_warmNext < g_warm->size()) {
+            size_t s0 = g_warmNext, s1 = s0 + (size_t)batchN; if (s1 > g_warm->size()) s1 = g_warm->size();
+            LARGE_INTEGER t0; QueryPerformanceCounter(&t0);
+            for (size_t i = s0; i < s1; ++i) {
+                const std::wstring& path = (*g_warm)[i];
+                if (!WarmBatchSafe(path)) continue;   // Blueprints etc. load one by one in the pass below
+                size_t dot = path.find(L'.'); std::wstring pkg = path.substr(0, dot);
+                struct { const wchar_t* d; int32_t n, m; } fs = { pkg.c_str(), (int32_t)pkg.size() + 1, (int32_t)pkg.size() + 1 };
+                alignas(16) uint8_t del[64] = {};   // empty completion delegate
+                loadPkg(g_tcAlt, &fs, nullptr, nullptr, del, 0, -1, 0, nullptr);
+            }
+            o_TcFlush(g_tcAlt, -1);
+            for (size_t i = s0; i < s1; ++i) {
+                void* obj = o_StaticLoadObject(objCls, nullptr, (*g_warm)[i].c_str(), nullptr, 0x2010, nullptr, true, nullptr);
+                if (obj) { RootObject(obj); ++g_warmOk; } else ++g_warmBad;
+            }
+            g_warmNext = s1;
+            { static int nb; LARGE_INTEGER t1; QueryPerformanceCounter(&t1); if (nb++ < 3) Log("warm: batch of %u in %.0f ms", (unsigned)(s1 - s0), double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(g_qpf.QuadPart)); }
+            if (!WarmMemOk()) { g_warmMemStop = true; g_warmNext = g_warm->size(); break; }
+            QueryPerformanceCounter(&b);
+            if (budgetMs > 0 && double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_qpf.QuadPart) >= budgetMs) break;
+        }
+    }
+    while (g_warmNext < g_warm->size()) {
+        void* obj = o_StaticLoadObject(objCls, nullptr, (*g_warm)[g_warmNext++].c_str(), nullptr, 0x2010, nullptr, true, nullptr);
+        if (obj) { RootObject(obj); ++g_warmOk; } else ++g_warmBad;
+        if ((g_warmNext & 127) == 0 && !WarmMemOk()) { g_warmMemStop = true; g_warmNext = g_warm->size(); break; }
+        QueryPerformanceCounter(&b);
+        if (budgetMs > 0 && double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_qpf.QuadPart) >= budgetMs) break;
+    }
+    InterlockedExchange(&g_inSyncLoad, 0);
+    QueryPerformanceCounter(&b);
+    g_warmMs += double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_qpf.QuadPart);
+    if (g_warmNext >= g_warm->size())
+    { Log("warm: done%s, %u loaded and kept in memory (%u not found), %.1f s of loading in total", (batchN > 0 && g_tcAlt) ? " (batch mode)" : "", (unsigned)g_warmOk, (unsigned)g_warmBad, g_warmMs / 1000.0);
+      int r, v; MemNow(r, v); Log("memory: after pre-warm the game uses %d MB RAM, %d MB video memory", r, v); }
+}
+
+// FURL::Map (FString at +0x28) -> short map name, or empty
+static std::wstring UrlMap(void* url)
+{
+    if (!url) return L"";
+    MEMORY_BASIC_INFORMATION mi;
+    uint8_t* u = (uint8_t*)url;
+    if (!VirtualQuery(u, &mi, sizeof mi) || mi.State != MEM_COMMIT) return L"";
+    const wchar_t* s = *(const wchar_t**)(u + 0x28); int n = *(int*)(u + 0x30);
+    if (!s || n <= 1 || n > 512 || !VirtualQuery(s, &mi, sizeof mi) || mi.State != MEM_COMMIT) return L"";
+    return std::wstring(s, wcsnlen(s, n));
+}
+
+static void WarmFrame()   // from the game frame hook
+{
+    if (g_warmOn && g_warmInMenu && GetCurrentThreadId() == g_mainTid) WarmStep(g_warmBudgetMs);
+}
