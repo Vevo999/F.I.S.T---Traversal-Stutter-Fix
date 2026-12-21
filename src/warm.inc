@@ -11,8 +11,28 @@ static bool g_warmMemStop;
 static volatile LONG g_warmInMenu;
 static double g_warmMs;
 
+static bool WarmBatchSafe(const std::wstring& path);
+// 1.15.28: only render data stays in the pre-warm (textures, materials, static meshes, lightmap/built data), like the
+// 1.13 list that never crashed. Also left out now: A_ (animations: access violation in anim code from Blueprint),
+// S_ (sounds: access violation on the audio mixer thread), SK_ (skeletal meshes pull in skeletons/physics/anim BPs).
+static bool WarmRenderOnly(const std::wstring& path)
+{
+    size_t sl = path.rfind(L'/'); size_t dot = path.find(L'.', sl == std::wstring::npos ? 0 : sl);
+    std::wstring n = path.substr(sl == std::wstring::npos ? 0 : sl + 1, dot == std::wstring::npos ? std::wstring::npos : dot - sl - 1);
+    if (n.size() > 10 && n.compare(n.size() - 10, 10, L"_BuiltData") == 0) return true;
+    static const wchar_t* ok[] = { L"T_", L"t_", L"TX_", L"MI_", L"M_", L"MF_", L"ML_", L"SM_" };
+    for (const wchar_t* p : ok) { size_t k = wcslen(p); if (n.size() > k && n.compare(0, k, p) == 0) return true; }
+    return false;
+}
+
+
+// 1.15.27: [Carregamento] PreAquecerSoDados=1 (default) keeps only plain data assets (textures, meshes, materials,
+// anim sequences, sounds, built data) in the pre-warm. Blueprints/montages/anim BPs kept loaded and rooted from the
+// list made the game crash later ("Could not find SuperStruct BP_Ability_NinjaFrog_Shuriken_C ..." on respawn,
+// and an access violation in Blueprint/anim code); with the pre-warm off it never crashed.
 static void WarmLoadList()
 {
+    bool onlyData = IniInt(L"Carregamento", L"PreAquecerSoDados", 1) != 0; unsigned skipped = 0;
     wchar_t path[MAX_PATH]; swprintf(path, MAX_PATH, L"%lsFISTStutterFix_warm.txt", g_dir);
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) { Log("warm: FISTStutterFix_warm.txt not found, pre-warm off"); return; }
@@ -27,8 +47,11 @@ static void WarmLoadList()
         while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
         if (l.rfind("; END_BASIC", 0) == 0 && g_warmLevel < 2) break;
         if (l.size() < 8 || l[0] != '/') continue;
-        g_warm->push_back(std::wstring(l.begin(), l.end()));
+        std::wstring w(l.begin(), l.end());
+        if (onlyData && !WarmRenderOnly(w)) { ++skipped; continue; }
+        g_warm->push_back(w);
     }
+    if (skipped) Log("warm: %u Blueprint/montage/other entries left out (only textures, materials, static meshes and built data are pre-warmed)", skipped);
     Log("warm: %u items in the pre-warm list (level %s)", (unsigned)g_warm->size(), g_warmLevel >= 2 ? "full" : "basic");
 }
 

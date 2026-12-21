@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.15.23"
+#define FIX_VERSION "1.15.28"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -254,6 +254,16 @@ static void LoadCVars()
         for (size_t k = wcslen(c.value); k && (c.value[k - 1] == L' ' || c.value[k - 1] == L'\t' || c.value[k - 1] == L'\r'); --k) c.value[k - 1] = 0;
         ResolveAuto(c);
         ++g_ncvars;
+    }
+    if (IniInt(L"Visual", L"ReflexoMelhor", 0)) {   // 1.15.25: sharper screen-space reflections (water), his visual choice
+        static const wchar_t* add[][2] = { { L"r.SSR.Quality", L"4" }, { L"r.SSR.MaxRoughness", L"0.8" },
+                                           { L"r.SSR.HalfResSceneColor", L"0" }, { L"r.Water.SingleLayer.SSRTAA", L"1" } };
+        for (auto& a : add) {
+            int i = 0; while (i < g_ncvars && _wcsicmp(g_cvars[i].name, a[0])) ++i;
+            if (i == g_ncvars) { if (g_ncvars >= 256) continue; ++g_ncvars; }
+            CVar& c = g_cvars[i]; wcscpy(c.name, a[0]); wcscpy(c.value, a[1]); c.done = c.skip = false;
+        }
+        Log("visual: better reflections on (r.SSR.Quality=4, r.SSR.MaxRoughness=0.8, r.SSR.HalfResSceneColor=0, r.Water.SingleLayer.SSRTAA=1)");
     }
     g_cvarsLeft = 0;
     for (int i = 0; i < g_ncvars; ++i) if (!g_cvars[i].skip) ++g_cvarsLeft;
