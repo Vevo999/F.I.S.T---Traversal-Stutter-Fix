@@ -1,6 +1,6 @@
 <p align="center"><img src="FISTStutterFix_capa_github.png" alt="FISTStutterFix" width="100%"></p>
 
-# FISTStutterFix 1.15.19
+# FISTStutterFix 1.15.20
 
 **F.I.S.T.: Forged In Shadow Torch (Steam, Unreal Engine 4.26) · Windows + Linux / Steam Deck**
 
@@ -88,6 +88,8 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 **Other**
 - **Monitor info cache:** the game re-read the monitor's EDID and mode list several times during play (up to 150 ms each time).
 - Process and thread priority, no CPU power throttling (EcoQoS).
+- **Reflection captures without repeated waits:** when a new area loads, the game uploaded each reflection capture face by face and waited for the RHI thread 96 times per capture (20-35 ms spikes). Now it waits once (the upload takes ~7 ms).
+- **Grouped barriers:** during bursts of texture copies, the barriers recorded right after each copy are sent to the driver together in one call.
 - D3D12 and streaming tweaks that don't change the image, like larger memory pools, async release and occlusion without HZB.
 - Ray Tracing off, and the RT water caustics off (without RT it isn't visible and only cost time).
 - Forces DX12, even with `-dx11` in the launch options.
@@ -106,6 +108,8 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 | `[Carregamento] PreAquecer` | `1` | Turns the pre-warm on or off |
 | `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Pre-warm time before the menu |
 | `[Carregamento] ColetaDeLixoNoLoading` | `1` | Runs the memory cleanup behind the loading screen |
+| `[Render] CubemapSemEspera` | `1` | Reflection captures uploaded with a single wait (`0` = like the game) |
+| `[Render] AgruparBarreiras` | `1` | Groups the barriers of texture copy bursts (`0` = like the game) |
 
 ### Frametime: DX12 without RT vs DX11 (ms)
 
@@ -120,9 +124,9 @@ Measured on an RTX 5090 at 4K. DX11 was measured in a short session (25 s of gam
 
 ### What can still stutter
 
-Two short spikes (20-35 ms) can show up on some area transitions. They come from the game engine itself, and removing them would change the image or how the game behaves:
-1. Uploading the new area's reflection captures to the GPU.
-2. The AI computing navigation for the new area.
+A few short spikes (about 20-33 ms) can still show up on some area transitions. They come from the game itself, and removing them would change the image or how the game behaves:
+1. The AI computing navigation for the new area.
+2. The last remaining wait when a new area's reflection captures are uploaded (now about 20 ms at most, was 27-34 ms).
 
 ### Credits and licenses
 
@@ -212,6 +216,8 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 **Outros**
 - **Cache das informações do monitor:** o jogo relia o EDID e a lista de resoluções do monitor várias vezes durante o jogo (até 150 ms por vez).
 - Prioridade de processo e de threads, sem limitação de energia (EcoQoS) na CPU.
+- **Capturas de reflexo sem esperas repetidas:** ao carregar uma área nova, o jogo enviava cada captura de reflexo face por face e esperava a thread RHI 96 vezes por captura (picos de 20 a 35 ms). Agora espera uma vez só (o envio leva ~7 ms).
+- **Barreiras agrupadas:** nas rajadas de cópias de textura, as barreiras logo depois de cada cópia vão juntas numa chamada só ao driver.
 - Ajustes do D3D12 e do streaming que não mudam a imagem, como pools de memória maiores, liberação assíncrona e oclusão sem HZB.
 - Ray Tracing desligado e a cáustica da água feita com RT desligada (sem RT ela não aparece e só gastava tempo).
 - Força o DX12, mesmo com `-dx11` nas opções de inicialização.
@@ -230,6 +236,8 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 | `[Carregamento] PreAquecer` | `1` | Liga ou desliga o pré-aquecimento |
 | `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Tempo de pré-aquecimento antes do menu |
 | `[Carregamento] ColetaDeLixoNoLoading` | `1` | Faz a limpeza de memória atrás da tela de carregamento |
+| `[Render] CubemapSemEspera` | `1` | Capturas de reflexo enviadas com uma espera só (`0` = como o jogo) |
+| `[Render] AgruparBarreiras` | `1` | Agrupa as barreiras das rajadas de cópias de textura (`0` = como o jogo) |
 
 ### Frametime: DX12 sem RT x DX11 (ms)
 
@@ -244,9 +252,9 @@ Medido numa RTX 5090 em 4K. O DX11 foi medido numa sessão curta (25 s de jogo).
 
 ### O que ainda pode engasgar
 
-Dois picos curtos (20 a 35 ms) podem aparecer em algumas travessias. Eles vêm do próprio motor do jogo, e removê-los mudaria a imagem ou o comportamento do jogo:
-1. O envio das capturas de reflexo da área nova para a placa de vídeo.
-2. A IA calculando a navegação da área nova.
+Alguns picos curtos (cerca de 20 a 33 ms) ainda podem aparecer em algumas travessias. Eles vêm do próprio jogo, e removê-los mudaria a imagem ou o comportamento do jogo:
+1. A IA calculando a navegação da área nova.
+2. A última espera que sobrou no envio das capturas de reflexo da área nova (agora no máximo ~20 ms, antes 27 a 34 ms).
 
 ### Créditos e licenças
 

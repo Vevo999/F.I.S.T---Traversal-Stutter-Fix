@@ -57,6 +57,7 @@ static void MemNow(int& ramMB, int& vramMB)
 static void FrameSummary(double now)
 {
     if (g_fcount < 10) return;
+    CubeReport(); BarReport();
     auto pct = [&](double p) { uint64_t target = (uint64_t)(g_fcount * p), acc = 0;
         for (int i = 0; i < 1000; ++i) { acc += g_fhist[i]; if (acc > target) return (i + 0.5) / 10.0; } return 100.0; };
     double avg = g_fsum / g_fcount;

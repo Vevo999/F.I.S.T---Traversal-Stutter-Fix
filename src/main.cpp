@@ -15,7 +15,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.15.19"
+#define FIX_VERSION "1.15.20"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -381,6 +381,7 @@ static BOOL WINAPI Hk_PeekMessageW(LPMSG msg, HWND wnd, UINT a, UINT b, UINT rm)
     return r;
 }
 
+static void CubeReport(); static void BarReport();
 #include "profiler.inc"
 #include "pace.inc"
 #include "tcap.inc"
@@ -388,6 +389,7 @@ static BOOL WINAPI Hk_PeekMessageW(LPMSG msg, HWND wnd, UINT a, UINT b, UINT rm)
 #include "loads.inc"
 #include "preload.inc"
 #include "gputrace.inc"
+#include "cube.inc"
 
 // ---------------------------------------------------------------- CPU
 static int PrioValue(int lvl) { return lvl >= 2 ? THREAD_PRIORITY_HIGHEST : lvl == 1 ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL; }
@@ -637,7 +639,8 @@ static void Init()
                 else { Log("warm: PC has %d MB RAM, %d MB VRAM -> %s pre-warm", ramMB, g_vramMB, g_warmLevel >= 2 ? "full" : "basic"); WarmLoadList(); }
             }
             if (g_preloadOn || g_warmOn) HookLoadMap();
-            if (IniInt(L"Profiler", L"GpuCounters", 1)) {
+            g_barWant = IniInt(L"Render", L"AgruparBarreiras", 1) != 0;
+            if (IniInt(L"Profiler", L"GpuCounters", 1) || g_barWant) {
                 HANDLE tg = CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
                     for (int i = 0; i < 1200 && !GetModuleHandleW(L"D3D12Core.dll"); ++i) Sleep(100);   // wait for the game's own D3D12
                     if (GetModuleHandleW(L"D3D12Core.dll")) { Sleep(2000); InstallGpuTrace(); }
@@ -656,6 +659,7 @@ static void Init()
     }
 
     InstallPace();
+    InstallCubeFix();
     if (PatchIat("USER32.dll", "PeekMessageW", (void*)Hk_PeekMessageW, (void**)&o_PeekMessageW)) Log("hook: game thread frame hook on");
     g_wantAlt = IniInt(L"Carregamento", L"AsyncLoadingThread", 1);
     g_wantApi = IniInt(L"Motor", L"DirectX", 0); if (g_wantApi != 11 && g_wantApi != 12) g_wantApi = 0;
