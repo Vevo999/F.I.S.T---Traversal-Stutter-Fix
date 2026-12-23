@@ -158,6 +158,22 @@ static bool CushionFrame(bool gameplay)
     return want;
 }
 
+// Menus: no cushion there, but the same fps ceiling (without it the game's own 200 fps cap decides)
+static void CushionMenuPace()
+{
+    if (!g_cuHooked) return;
+    static LONGLONG next; static int f;
+    if (!f) {
+        int hz = GameMonitorHz(); f = g_cuFree ? g_cuFreeMax : g_cuFps;
+        if (hz >= 50 && f > hz * 95 / 100) f = hz * 95 / 100;
+        Log("cushion: menu held at %d fps (monitor %d Hz)", f, hz);
+    }
+    LONGLONG period = g_qpf.QuadPart / f;
+    LARGE_INTEGER t; QueryPerformanceCounter(&t);
+    if (t.QuadPart >= next || next > t.QuadPart + 2 * period) { next = t.QuadPart + period; return; }   // late: the grid restarts
+    PreciseWaitUntil(next); next += period;
+}
+
 static void InstallCushion()
 {
     g_cuOn = IniInt(L"Colchao", L"Ativar", 0);

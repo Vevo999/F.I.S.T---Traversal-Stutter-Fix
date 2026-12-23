@@ -60,7 +60,7 @@ static void TCapFrame(LONGLONG lastTick, double ms)
 {
     if (!lastTick) return;
     bool cushion = CushionFrame(g_tcArmed != 0);
-    if (!g_tcArmed) { g_tcActive = false; g_paceNext = 0; g_paceNeedHz = true; InterlockedExchange64(&g_tcBytes, 0); return; }
+    if (!g_tcArmed) { g_tcActive = false; g_paceNext = 0; g_paceNeedHz = true; InterlockedExchange64(&g_tcBytes, 0); CushionMenuPace(); return; }
     if (cushion) { g_paceNext = 0; return; }   // the cushion paces the frames on the screen
     if (!g_tcOn) { PaceFixed(lastTick); return; }
     double now = NowSec();
