@@ -16,7 +16,7 @@ static CushionCore g_cu;
 static volatile LONG g_cuActive, g_cuSeen, g_cuReflexSent;
 static volatile LONG g_cuCur;
 static volatile LONGLONG g_cuTickStart;                   // game thread working since (0 = it is waiting for the render thread)
-static LONG g_cuStretched;
+static LONG g_cuStretched, g_cuSteps; static double g_cuFpsNow = 120, g_cuTop = 120;   // fps now, ceiling of this map
 static HANDLE g_cuTimer;
 // statistics of the last minute (RHI thread writes, except the g_cuSlow counter)
 static uint32_t g_cuHist[1000]; static LONG g_cuN, g_cuLate; static double g_cuMax, g_cuHeld, g_cuLastShown, g_cuNextLog;
@@ -39,8 +39,9 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     InterlockedExchange(&g_cuSeen, 1);
     if (!g_cuActive) { g_cuLastShown = 0; return o_PresentInternal(vp, sync); }
     double now = NowSec();
-    if (g_cuFree) g_cu.Glide(1.0 / (g_cuWant < g_cuCur ? g_cuWant : g_cuCur));
-    double t = g_cu.Slot(now), t0 = now;
+    bool loading = g_cuFree && g_cuWant > 0 && g_cuWant < g_cuFpsNow;
+    g_cu.Glide(1.0 / (loading ? (double)g_cuWant : g_cuFpsNow));
+    double t = g_cu.Slot(now), t0 = now, slack = t - now;
     if (t > now) {
         CubeParkWork(t); CuWaitUntil(t); now = NowSec();
         // The game thread has been working on one frame for longer than an interval: a stall is under way. Share it:
@@ -65,17 +66,23 @@ static LONG Hk_PresentInternal(void* vp, int sync)
         }
     }
     g_cuLastShown = now;
-    if (g_cu.TooFast() && g_cuCur > g_cuMin) {
-        LONG f = g_cuCur - 10; if (f < g_cuMin) f = g_cuMin;
-        Log("cushion: 10%% of the last 240 frames missed %ld fps -> %ld fps until the next map", (long)g_cuCur, (long)f);
-        InterlockedExchange(&g_cuCur, f); if (g_cuFree) g_cu.li = g_cu.ln = 0; else g_cu.SetFps(f);
+    {   // adaptive fps, except while an area loads (the interval is wider on purpose then)
+        double target = 1.0 / g_cuFpsNow;
+        if (!loading && fabs(g_cu.P / target - 1) < 0.02) {
+            double f = g_cu.Adapt(now, g_cuFpsNow, g_cuMin, g_cuTop, late, slack);
+            if (f != g_cuFpsNow) {
+                static int logs; ++g_cuSteps;
+                if (logs++ < 60) Log("cushion: %.0f fps -> %.0f fps (%s)", g_cuFpsNow, f, f < g_cuFpsNow ? "too heavy here" : "room again");
+                g_cuFpsNow = f; InterlockedExchange(&g_cuCur, (LONG)(f + 0.5));
+            }
+        }
     }
     if (now >= g_cuNextLog) {
         if (g_cuNextLog > 0 && g_cuN > 10) {
             auto pct = [](double p) { LONG want = (LONG)(g_cuN * p), a = 0; for (int i = 0; i < 1000; ++i) { a += g_cuHist[i]; if (a > want) return (i + 0.5) / 10; } return 100.0; };
-            Log("cushion: last minute %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded, %ld frames held a little longer to share a stall",
-                g_cuN, (long)g_cuCur, pct(.5), pct(.99), pct(.999), g_cuMax, (long)InterlockedExchange(&g_cuSlow, 0), g_cuLate, g_cuHeld / g_cuN, (long)InterlockedExchange(&g_cuAreas, 0), g_cuStretched);
-        g_cuStretched = 0;
+            Log("cushion: last minute %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded, %ld frames held a little longer to share a stall, %ld fps changes",
+                g_cuN, (long)g_cuCur, pct(.5), pct(.99), pct(.999), g_cuMax, (long)InterlockedExchange(&g_cuSlow, 0), g_cuLate, g_cuHeld / g_cuN, (long)InterlockedExchange(&g_cuAreas, 0), g_cuStretched, g_cuSteps);
+        g_cuStretched = g_cuSteps = 0;
         }
         memset(g_cuHist, 0, sizeof g_cuHist); g_cuN = g_cuLate = 0; g_cuMax = g_cuHeld = 0; g_cuNextLog = now + 60;
     }
@@ -150,7 +157,7 @@ static bool CushionFrame(bool gameplay)
             int hz = GameMonitorHz(), f = g_cuFree ? g_cuFreeMax : g_cuFps;
             if (hz >= 50 && f > hz * 95 / 100) f = hz * 95 / 100;
             if (g_cuActive) InterlockedExchange(&g_cuActive, 0);
-            InterlockedExchange(&g_cuCur, f); InterlockedExchange(&g_cuWant, f); g_cu.Reset(f);
+            InterlockedExchange(&g_cuCur, f); InterlockedExchange(&g_cuWant, 0); g_cuFpsNow = g_cuTop = f; g_cu.Reset(f);
             Log("cushion: on, %s%d fps on the screen (monitor %d Hz), up to 2 finished frames in reserve", g_cuFree ? "free up to " : "", f, hz);
         }
     }
@@ -162,7 +169,7 @@ static bool CushionFrame(bool gameplay)
         if (n >= g_cuPkgs) until = now + 1.0;
         bool s = now < until;
         if (s != slow) { slow = s; if (s) InterlockedIncrement(&g_cuAreas); }
-        InterlockedExchange(&g_cuWant, s ? g_cuTravFps : g_cuCur);
+        InterlockedExchange(&g_cuWant, s ? g_cuTravFps : 0);
     }
     if (want != (g_cuActive != 0)) {
         if (want) {
@@ -201,8 +208,8 @@ static void InstallCushion()
     if (!g_cuOn) { Log("cushion: off ([Colchao] Ativar=0)"); return; }
     g_cuFps = IniInt(L"Colchao", L"Fps", 120); g_cuFree = g_cuFps == 0;
     g_cuTravFps = IniInt(L"Colchao", L"FpsTravessia", 120); if (g_cuTravFps < 60) g_cuTravFps = 60; if (g_cuTravFps > 200) g_cuTravFps = 200;
-    g_cuFreeMax = IniInt(L"Colchao", L"FpsMaximo", 200); if (g_cuFreeMax < 60) g_cuFreeMax = 60; if (g_cuFreeMax > 200) g_cuFreeMax = 200;
-    if (g_cuFps < 40) g_cuFps = 40; if (g_cuFps > 200) g_cuFps = 200;
+    g_cuFreeMax = IniInt(L"Colchao", L"FpsMaximo", 200); if (g_cuFreeMax < 60) g_cuFreeMax = 60; if (g_cuFreeMax > 480) g_cuFreeMax = 480;   // the game's own 200 fps cap is in the engine wait the cushion skips
+    if (g_cuFps < 40) g_cuFps = 40; if (g_cuFps > 480) g_cuFps = 480;
     g_cuMin = IniInt(L"Colchao", L"FpsMinimo", 60); if (g_cuMin < 30) g_cuMin = 30;
     g_cu.elastic = IniInt(L"Colchao", L"Elastico", 1) != 0;
     auto nt = (IMAGE_NT_HEADERS64*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);

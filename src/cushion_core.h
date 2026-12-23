@@ -12,10 +12,10 @@ struct CushionCore {
     double next = 0;               // slot of the next frame (0 = start a new grid)
     std::atomic<long long> debtUs{0};      // screen time the game clock has not advanced yet
     std::atomic<long long> eatUs{0}, eatAtUs{-10000000};   // already given to the game in one piece (pause, load)
-    // adaptive step down
-    int lateRing[240] = {}, li = 0, ln = 0;
+    // adaptive fps (1.17.1): follows what the PC holds in the current place, down in ~0.3 s, up again when there is room
+    int aN = 0, aLate = 0; double aSlack = 0, aRoomSince = -1, aFailFps = 0, aHoldUntil = 0, aHold = 10, aUpAt = -1e9;
 
-    void Reset(double fps) { P = 1.0 / fps; next = 0; debtUs = 0; eatUs = 0; eatAtUs = -10000000; li = ln = 0; }
+    void Reset(double fps) { P = 1.0 / fps; next = 0; debtUs = 0; eatUs = 0; eatAtUs = -10000000; aN = aLate = 0; aSlack = 0; aRoomSince = -1; aFailFps = 0; aHoldUntil = 0; aHold = 10; aUpAt = -1e9; }
 
     // RHI thread: when may this frame be shown?
     double Slot(double now) const { return next > now ? next : now; }
@@ -35,23 +35,40 @@ struct CushionCore {
             else eatUs = 0;
         }
         debtUs += (long long)(std::min(owe, 0.25) * 1e6);
-        lateRing[li] = late > P / 8; li = (li + 1) % 240; if (ln < 240) ++ln;
         return late;
     }
-    // RHI thread: 10% of the last 240 frames missed their slot -> this PC can't hold the interval here
-    bool TooFast()
+    // RHI thread, every frame at the wanted interval: how late it was and how long before its slot it was ready.
+    // Returns the fps to go for from now on. A single stall (1-3 late frames) does not lower it; a place that is too
+    // heavy does. A level that failed right after a step up is not tried again for a while (10 s, doubling up to 80 s)
+    double Adapt(double now, double fps, double lo, double hi, double late, double slack)
     {
-        if (ln < 240) return false;
-        int n = 0; for (int v : lateRing) n += v;
-        return n >= 24;
+        ++aN; aSlack += slack / P; if (late > std::max(0.00015, P / 20)) ++aLate;
+        if (aN >= 30 && aLate >= 10) {         // a third of the last frames missed: too fast for this place
+            if (now - aUpAt < 5) { aFailFps = fps; aHoldUntil = now + aHold; aHold = std::min(80.0, aHold * 2); }
+            aN = aLate = 0; aSlack = 0; aRoomSince = -1;
+            return std::max(lo, fps * 0.95);
+        }
+        if (aN < 60) return fps;
+        bool calm = aLate <= 2, room = calm && aSlack / aN > 0.15;
+        bool rough = aLate >= 6;               // 10% of 60: the line is uneven
+        aN = aLate = 0; aSlack = 0;
+        if (rough) {
+            if (now - aUpAt < 5) { aFailFps = fps; aHoldUntil = now + aHold; aHold = std::min(80.0, aHold * 2); }
+            aRoomSince = -1; return std::max(lo, fps * 0.97);
+        }
+        if (!room || fps >= hi) { aRoomSince = -1; return fps; }
+        double up = std::min(hi, fps * 1.03);
+        if (aFailFps > 0 && now < aHoldUntil && up >= aFailFps * 0.995) return fps;
+        if (aRoomSince < 0) { aRoomSince = now; return fps; }
+        if (now - aRoomSince < 1.5) return fps;
+        aRoomSince = now; aUpAt = now; return up;
     }
-    // RHI thread, free fps mode: the interval glides to the wanted one (no step in the frametime line)
+    // RHI thread: the interval glides to the wanted one (no step in the frametime line)
     void Glide(double wantP)
     {
         if (P < wantP) P = std::min(wantP, P * 1.08);
         else if (P > wantP) P = std::max(wantP, P * 0.99);
     }
-    void SetFps(double fps) { P = 1.0 / fps; li = ln = 0; }
 
     // game thread: game time of the next frame. real = measured length of the last game frame
     double GameStep(double real, double now)
