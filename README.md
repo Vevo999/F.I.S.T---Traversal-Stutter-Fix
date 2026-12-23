@@ -4,6 +4,14 @@
 
 **F.I.S.T.: Forged In Shadow Torch (Steam, Unreal Engine 4.26) · Windows + Linux / Steam Deck**
 
+## ⬇️ Download
+
+- **[Download FISTStutterFix 1.15.28: DX12 without RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip)** (recommended) · *DX12 sem RT (recomendado)*
+- **[Download FISTStutterFix 1.15.28: DX12 with optimized RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip)** · *DX12 com RT otimizado*
+
+Click to download the zip, then follow the installation steps: [Windows](#installation-windows) · [Linux / Steam Deck](#installation-linux--steam-deck)
+<br>*Clique para baixar o zip e siga a instalação: [Windows](#instalação-windows) · [Linux / Steam Deck](#instalação-linux--steam-deck)*
+
 [English](#english) · [Português](#português)
 
 ---
@@ -62,26 +70,28 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 
 ### Installation (Windows)
 
-1. Open the game folder: in Steam, right-click F.I.S.T. > **Manage** > **Browse local files**.
-2. Copy the `ZingangGame` folder of **one** of the packages into the game folder and accept replacing the files. To switch packages later, just copy the other one over it.
-3. The files end up in `ZingangGame\Binaries\Win64\`:
+1. Download **one** of the packages and extract the zip: [DX12 without RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recommended) or [DX12 with optimized RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+2. Open the game folder: in Steam, right-click F.I.S.T. > **Manage** > **Browse local files**.
+3. Copy the `ZingangGame` folder of **one** of the packages into the game folder and accept replacing the files. To switch packages later, just copy the other one over it.
+4. The files end up in `ZingangGame\Binaries\Win64\`:
    - `FISTStutterFix.asi`: the fix
    - `FISTStutterFix.ini`: the settings (comments in Portuguese)
    - `FISTStutterFix_warm.txt`: the pre-warm list
    - `dsound.dll`: Ultimate ASI Loader, which loads the `.asi`
-4. Start the game. `FISTStutterFix.log` appears in the same folder and shows what the fix did.
+5. Start the game. `FISTStutterFix.log` appears in the same folder and shows what the fix did.
 
 **Uninstall:** delete those 4 files.
 
 ### Installation (Linux / Steam Deck)
 
-1. In Steam, right-click F.I.S.T. > **Manage** > **Browse local files** and copy the package's `ZingangGame` folder there, like on Windows. Usual path: `~/.steam/steam/steamapps/common/FISTGame/` (Flatpak Steam: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
-2. In **Properties** > **General** > **Launch options**, add:
+1. Download **one** of the packages and extract the zip: [DX12 without RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recommended) or [DX12 with optimized RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+2. In Steam, right-click F.I.S.T. > **Manage** > **Browse local files** and copy the package's `ZingangGame` folder there, like on Windows. Usual path: `~/.steam/steam/steamapps/common/FISTGame/` (Flatpak Steam: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
+3. In **Properties** > **General** > **Launch options**, add:
    `WINEDLLOVERRIDES="dsound=n,b" %command%`
    This makes Proton use the package's `dsound.dll`, which loads the fix.
-3. Use regular Proton (Experimental or 9/10). The game runs in DX12 through VKD3D-Proton.
-4. **Steam Deck:** in Game Mode the fix's limit follows the screen's refresh rate (90 Hz OLED → 85 fps, 60 Hz LCD → 57 fps). If you'd rather use the Deck's own limiter, set `FpsFixo=0` in the ini.
-5. **Lutris / Heroic:** add the environment variable `WINEDLLOVERRIDES` with the value `dsound=n,b` in the game's settings.
+4. Use regular Proton (Experimental or 9/10). The game runs in DX12 through VKD3D-Proton.
+5. **Steam Deck:** in Game Mode the fix's limit follows the screen's refresh rate (90 Hz OLED → 85 fps, 60 Hz LCD → 57 fps). If you'd rather use the Deck's own limiter, set `FpsFixo=0` in the ini.
+6. **Lutris / Heroic:** add the environment variable `WINEDLLOVERRIDES` with the value `dsound=n,b` in the game's settings.
 
 ### What the fix does
 
@@ -215,26 +225,28 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 
 ### Instalação (Windows)
 
-1. Abra a pasta do jogo: na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais**.
-2. Copie a pasta `ZingangGame` de **um** dos pacotes para dentro da pasta do jogo e aceite substituir os arquivos. Para trocar de pacote depois, é só copiar o outro por cima.
-3. Os arquivos vão parar em `ZingangGame\Binaries\Win64\`:
+1. Baixe **um** dos pacotes e extraia o zip: [DX12 sem RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recomendado) ou [DX12 com RT otimizado](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+2. Abra a pasta do jogo: na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais**.
+3. Copie a pasta `ZingangGame` de **um** dos pacotes para dentro da pasta do jogo e aceite substituir os arquivos. Para trocar de pacote depois, é só copiar o outro por cima.
+4. Os arquivos vão parar em `ZingangGame\Binaries\Win64\`:
    - `FISTStutterFix.asi`: o fix
    - `FISTStutterFix.ini`: as configurações (em português, com comentários)
    - `FISTStutterFix_warm.txt`: a lista do pré-aquecimento
    - `dsound.dll`: o Ultimate ASI Loader, que carrega o `.asi`
-4. Abra o jogo. O arquivo `FISTStutterFix.log` aparece na mesma pasta e mostra o que o fix fez.
+5. Abra o jogo. O arquivo `FISTStutterFix.log` aparece na mesma pasta e mostra o que o fix fez.
 
 **Desinstalar:** apague esses 4 arquivos.
 
 ### Instalação (Linux / Steam Deck)
 
-1. Na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais** e copie a pasta `ZingangGame` do pacote para lá, como no Windows. Caminho comum: `~/.steam/steam/steamapps/common/FISTGame/` (Steam em Flatpak: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
-2. Em **Propriedades** > **Geral** > **Opções de inicialização**, coloque:
+1. Baixe **um** dos pacotes e extraia o zip: [DX12 sem RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recomendado) ou [DX12 com RT otimizado](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+2. Na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais** e copie a pasta `ZingangGame` do pacote para lá, como no Windows. Caminho comum: `~/.steam/steam/steamapps/common/FISTGame/` (Steam em Flatpak: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
+3. Em **Propriedades** > **Geral** > **Opções de inicialização**, coloque:
    `WINEDLLOVERRIDES="dsound=n,b" %command%`
    Isso faz o Proton usar o `dsound.dll` do pacote, que carrega o fix.
-3. Use o Proton normal (Experimental ou 9/10). O jogo roda em DX12 pelo VKD3D-Proton.
-4. **Steam Deck:** no Modo Jogo, o limite do fix segue a taxa da tela (90 Hz no OLED → 85 fps, 60 Hz no LCD → 57 fps). Se preferir usar o limitador do próprio Deck, coloque `FpsFixo=0` no ini.
-5. **Lutris / Heroic:** crie a variável de ambiente `WINEDLLOVERRIDES` com o valor `dsound=n,b` nas configurações do jogo.
+4. Use o Proton normal (Experimental ou 9/10). O jogo roda em DX12 pelo VKD3D-Proton.
+5. **Steam Deck:** no Modo Jogo, o limite do fix segue a taxa da tela (90 Hz no OLED → 85 fps, 60 Hz no LCD → 57 fps). Se preferir usar o limitador do próprio Deck, coloque `FpsFixo=0` no ini.
+6. **Lutris / Heroic:** crie a variável de ambiente `WINEDLLOVERRIDES` com o valor `dsound=n,b` nas configurações do jogo.
 
 ### O que o fix faz
 
