@@ -215,7 +215,7 @@ static void Hk_AllocCaps(void* scene, void* caps, void* reason, bool b1, bool b2
         }
     }
     int had = *(int*)((uint8_t*)scene + 0x1610);
-    static int left, k;
+    static int k; int& left = g_capLeft;
     if (fixed && g_capPerFrame > 0 && g_cuActive && !b1 && !b2 && n > g_capPerFrame) {
         if (n > left) k = std::max(g_capPerFrame, (n + 14) / 15);
         struct Arr { void** d; int num, max; };

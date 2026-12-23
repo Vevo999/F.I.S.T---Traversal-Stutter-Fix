@@ -84,3 +84,31 @@ struct CushionCore {
         return P + c;
     }
 };
+
+// Low delay (1.18.0): the reserve exists only while it is needed. The rest of the time a game frame starts (and reads the
+// controls) as late as it can and still be ready for its slot: slot - time the frame takes from start to finish - margin.
+// Frames are numbered: seq = frames started by the game thread, shown = frames that went to the screen.
+struct JitCore {
+    double est = 0.012;            // time from the start of a game frame to the finished frame, about the 90th percentile
+    double margin = 0.001;         // always ready this long before the slot
+    double res = 1;                // reserve wanted right now, seconds (large = work as far ahead as the engine allows)
+    double start[16] = {}; bool held[16] = {};
+
+    // game thread: earliest start of frame seq. next = slot of frame number 'shown'
+    double Target(long seq, long shown, double next, double P) const { return next + (double)(seq - shown) * P - est - res; }
+    void Fill() { res = 1; }
+    // game thread, once per frame while no reserve is needed: give it back slowly, the screen does not notice
+    void Drain(double P)
+    {
+        if (res > 2 * P) res = 2 * P;
+        res = std::max(margin, res - 0.00012);
+    }
+    // RHI thread: frame 'seq' is finished
+    void Arrived(long seq, double now)
+    {
+        double L = now - start[seq & 15];
+        if (L <= 0 || L > 0.2) return;
+        if (L < est) est += (L - est) * 0.01;            // also true for a frame that waited behind others
+        else if (held[seq & 15] && res < 0.5 * est) est += std::min(L - est, 0.001) * 0.2;
+    }
+};
