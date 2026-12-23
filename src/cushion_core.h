@@ -85,30 +85,18 @@ struct CushionCore {
     }
 };
 
-// Low delay (1.18.0): the reserve exists only while it is needed. The rest of the time a game frame starts (and reads the
-// controls) as late as it can and still be ready for its slot: slot - time the frame takes from start to finish - margin.
-// Frames are numbered: seq = frames started by the game thread, shown = frames that went to the screen.
-struct JitCore {
-    double est = 0.012;            // time from the start of a game frame to the finished frame, about the 90th percentile
-    double margin = 0.001;         // always ready this long before the slot
-    double res = 1;                // reserve wanted right now, seconds (large = work as far ahead as the engine allows)
-    double start[16] = {}; bool held[16] = {};
+// Reserve only where an area is crossed (1.19.0). Outside of that the game thread starts a frame only when at most one
+// earlier frame is still on its way to the screen; it waits for an event, nothing is predicted.
+// Frames are counted: started (game thread), shown (went to the screen).
+struct ReserveGate {
+    static constexpr int kFull = 8;        // more than the engine ever works ahead = no limit
+    int limit = kFull; double stepAt = 0;
 
-    // game thread: earliest start of frame seq. next = slot of frame number 'shown'
-    double Target(long seq, long shown, double next, double P) const { return next + (double)(seq - shown) * P - est - res; }
-    void Fill() { res = 1; }
-    // game thread, once per frame while no reserve is needed: give it back slowly, the screen does not notice
-    void Drain(double P)
+    // game thread, once per frame: how many earlier frames may still be on their way. The reserve is given back one frame at a time
+    int Limit(bool crossing, double now)
     {
-        if (res > 2 * P) res = 2 * P;
-        res = std::max(margin, res - 0.00012);
-    }
-    // RHI thread: frame 'seq' is finished
-    void Arrived(long seq, double now)
-    {
-        double L = now - start[seq & 15];
-        if (L <= 0 || L > 0.2) return;
-        if (L < est) est += (L - est) * 0.01;            // also true for a frame that waited behind others
-        else if (held[seq & 15] && res < 0.5 * est) est += std::min(L - est, 0.001) * 0.2;
+        if (crossing) { limit = kFull; stepAt = now + 0.1; }
+        else if (limit > 1 && now >= stepAt) { limit = limit > 4 ? 3 : limit - 1; stepAt = now + 0.1; }
+        return limit;
     }
 };

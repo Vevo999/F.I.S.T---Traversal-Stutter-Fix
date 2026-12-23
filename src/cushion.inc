@@ -7,9 +7,9 @@
 //   3. a stall uses up the finished frames while the screen keeps its interval, then the threads refill the cushion;
 //   4. the game clock advances by the interval on the screen, not by the length of the game frame, so movement
 //      stays even while the threads stall and catch up.
-// 1.18.0 low delay ([Colchao] AtrasoMinimo=1): steps 1-3 only while an area loads. The rest of the time the game frame, and
-// with it the reading of the controls, starts as late as it can and still make its slot (JitCore): no frames in reserve,
-// so no added control delay beyond the ~1 ms margin, and a stall nothing announced is not hidden.
+// 1.19.0 ([Colchao] ReservaSoNaTravessia=1): the finished frames are kept in reserve only while an area loads. The rest of the
+// time the game thread waits (on an event) until at most one earlier frame is still on its way, so there is no queue and little
+// control delay; a stall nothing announced is then only partly hidden. Replaces the start-time prediction of 1.18.0.
 // The image does not change. Cost with the reserve always on: about 2 frames more input delay and a fixed fps (120 by default).
 #include "cushion_core.h"
 static int g_cuFree, g_cuFreeMax = 200, g_cuTravFps = 120, g_cuPkgs = 6;   // Fps=0: free fps, bigger cushion only while an area loads
@@ -21,9 +21,10 @@ static volatile LONG g_cuCur;
 static volatile LONGLONG g_cuTickStart;                   // game thread working since (0 = it is waiting for the render thread)
 static LONG g_cuStretched, g_cuSteps; static double g_cuFpsNow = 120, g_cuTop = 120;   // fps now, ceiling of this map
 static HANDLE g_cuTimer;
-static JitCore g_jit; static SRWLOCK g_jitLock = SRWLOCK_INIT;
-static int g_jitOn; static long g_jitSeq, g_jitShown; static double g_jitNext;   // frames started / shown, slot of frame g_jitShown
-static double g_jitFillUntil; static volatile LONG g_jitResync, g_jitFilled, g_jitTicks; static volatile LONG64 g_jitLateQpc;
+static ReserveGate g_gate; static int g_gateOn; static HANDLE g_gateEvent;       // the event is set every time a frame is shown
+static volatile LONG g_gateStarted, g_gateShown, g_gateFull;                      // frames started / shown, reserve wanted right now
+static double g_gateStart[16];                                                    // start of each frame (game thread writes)
+static volatile LONG g_gateFilled, g_gateTicks, g_gateTimeouts; static volatile LONG64 g_gateLateQpc;
 static double g_cuDelay; static LONG g_cuDelayN;           // from the start of a game frame to its slot
 // statistics of the last 20 seconds (RHI thread writes, except the g_cuSlow counter)
 static uint32_t g_cuHist[1000]; static LONG g_cuN, g_cuLate; static double g_cuMax, g_cuHeld, g_cuLastShown, g_cuNextLog;
@@ -39,16 +40,7 @@ static void CuWaitUntil(double until)
     while (NowSec() < until) YieldProcessor();
 }
 
-static HANDLE g_jitTimer; static int g_capLeft;            // reflection captures still to be handed over (cube.inc)
-static void JitWait(double until)                          // game thread (its own timer)
-{
-    double left = until - NowSec();
-    if (left > 0.0008 && g_jitTimer) {
-        LARGE_INTEGER due; due.QuadPart = -(LONGLONG)((left - 0.0006) * 1e7);
-        if (SetWaitableTimerEx(g_jitTimer, &due, 0, nullptr, nullptr, nullptr, 0)) WaitForSingleObject(g_jitTimer, 100);
-    }
-    while (NowSec() < until) YieldProcessor();
-}
+static int g_capLeft;                                     // reflection captures still to be handed over (cube.inc)
 
 typedef LONG (*PresentInternal_t)(void*, int);
 static PresentInternal_t o_PresentInternal;
@@ -59,7 +51,6 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     double now = NowSec();
     bool loading = g_cuFree && g_cuWant > 0 && g_cuWant < g_cuFpsNow;
     g_cu.Glide(1.0 / (loading ? (double)g_cuWant : g_cuFpsNow));
-    AcquireSRWLockExclusive(&g_jitLock); g_jit.Arrived(g_jitShown, now); ReleaseSRWLockExclusive(&g_jitLock);
     double t = g_cu.Slot(now), t0 = now, slack = t - now;
     if (t > now) {
         CubeParkWork(t); CuWaitUntil(t); now = NowSec();
@@ -75,12 +66,10 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     }
     double late = g_cu.Shown(now);
     {
-        AcquireSRWLockExclusive(&g_jitLock);
-        double d = now - g_jit.start[g_jitShown & 15]; if (d > 0 && d < 0.2) { g_cuDelay += d * 1000; ++g_cuDelayN; }
-        ++g_jitShown; g_jitNext = g_cu.next;
-        ReleaseSRWLockExclusive(&g_jitLock);
+        double d = now - g_gateStart[g_gateShown & 15]; if (d > 0 && d < 0.2) { g_cuDelay += d * 1000; ++g_cuDelayN; }
+        InterlockedIncrement(&g_gateShown); if (g_gateEvent) SetEvent(g_gateEvent);
         // stalls come in groups: after one that got through, keep a reserve for a moment
-        if (late > 0.003) { LARGE_INTEGER q; QueryPerformanceCounter(&q); InterlockedExchange64(&g_jitLateQpc, q.QuadPart); }
+        if (late > 0.003) { LARGE_INTEGER q; QueryPerformanceCounter(&q); InterlockedExchange64(&g_gateLateQpc, q.QuadPart); }
     }
     if (g_cuLastShown > 0) {
         double ms = (now - g_cuLastShown) * 1000;
@@ -96,11 +85,13 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     {   // adaptive fps, except while an area loads (the interval is wider on purpose then)
         double target = 1.0 / g_cuFpsNow;
         if (!loading && fabs(g_cu.P / target - 1) < 0.02) {
-            double f = g_cu.Adapt(now, g_cuFpsNow, g_cuMin, g_cuTop, late, g_jitOn ? g_cu.P : slack);
-            // with the low delay on, frames that miss their slot one after the other can also mean the frame count is off
-            // (a game frame without a present): count again first, lower the fps only if that does not help
-            static double lastSync = -100;
-            if (f < g_cuFpsNow && g_jitOn && now - lastSync > 20) { lastSync = now; InterlockedExchange(&g_jitResync, 1); f = g_cuFpsNow; }
+            double f = g_cu.Adapt(now, g_cuFpsNow, g_cuMin, g_cuTop, late, slack);
+            // slots missed one after the other can also mean the frame count is one too high (a game frame that showed
+            // nothing), so the game waits too long: count one less first, lower the fps only if that does not help
+            static double lastFix = -100;
+            if (f < g_cuFpsNow && g_gateOn && !g_gateFull && now - lastFix > 30) {
+                lastFix = now; InterlockedDecrement(&g_gateStarted); f = g_cuFpsNow;
+            }
             if (f != g_cuFpsNow) {
                 static int logs; ++g_cuSteps;
                 if (logs++ < 60) Log("cushion: %.0f fps -> %.0f fps (%s)", g_cuFpsNow, f, f < g_cuFpsNow ? "too heavy here" : "room again");
@@ -111,9 +102,9 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     if (now >= g_cuNextLog) {
         if (g_cuNextLog > 0 && g_cuN > 10) {
             auto pct = [](double p) { LONG want = (LONG)(g_cuN * p), a = 0; for (int i = 0; i < 1000; ++i) { a += g_cuHist[i]; if (a > want) return (i + 0.5) / 10; } return 100.0; };
-            Log("cushion: last 20 s %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded, %ld frames held a little longer to share a stall, %ld fps changes; control delay %.1f ms (start of the game frame to the screen), reserve filled in %ld of %ld frames",
+            Log("cushion: last 20 s %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded, %ld frames held a little longer to share a stall, %ld fps changes; control delay %.1f ms (start of the game frame to the screen), reserve in use for %ld of %ld frames, %ld waits timed out",
                 g_cuN, (long)g_cuCur, pct(.5), pct(.99), pct(.999), g_cuMax, (long)InterlockedExchange(&g_cuSlow, 0), g_cuLate, g_cuHeld / g_cuN, (long)InterlockedExchange(&g_cuAreas, 0), g_cuStretched, g_cuSteps,
-                g_cuDelayN ? g_cuDelay / g_cuDelayN : 0.0, (long)InterlockedExchange(&g_jitFilled, 0), (long)InterlockedExchange(&g_jitTicks, 0));
+                g_cuDelayN ? g_cuDelay / g_cuDelayN : 0.0, (long)InterlockedExchange(&g_gateFilled, 0), (long)InterlockedExchange(&g_gateTicks, 0), (long)InterlockedExchange(&g_gateTimeouts, 0));
         g_cuStretched = g_cuSteps = 0;
         }
         memset(g_cuHist, 0, sizeof g_cuHist); g_cuN = g_cuLate = 0; g_cuMax = g_cuHeld = g_cuDelay = 0; g_cuDelayN = 0; g_cuNextLog = now + 20;
@@ -175,51 +166,63 @@ static bool CuFrameGen()
     return v && *v > 0;
 }
 
-// game thread: wait until nothing is on its way to the screen, then number the frames again from there
-static void JitSync(double quiet)
+// game thread, start of a game frame: outside a crossing, wait until the earlier frames are on the screen (the controls are
+// read right after this). Never waits longer than 25 ms, so a wrong count cannot stop the game
+static void GateFrame(bool fresh)
 {
-    double t0 = NowSec(), since = t0; long c = g_jitShown;
-    while (NowSec() - since < quiet && NowSec() - t0 < 0.15) { JitWait(NowSec() + 0.0005); if (*(volatile long*)&g_jitShown != c) { c = g_jitShown; since = NowSec(); } }
-    AcquireSRWLockExclusive(&g_jitLock); g_jitSeq = g_jitShown; ReleaseSRWLockExclusive(&g_jitLock);
-}
-// game thread, start of a game frame: decide when it may start (the controls are read right after this)
-static void JitFrame(bool fresh)
-{
-    static int fails; static double lastFix = -100;
-    double now = NowSec(), t0 = now, P = g_cu.P;
-    if (fresh) { g_jit = JitCore(); g_jit.margin = IniInt(L"Colchao", L"ReservaMs", 1) / 1000.0; if (g_jit.margin < 0.0003) g_jit.margin = 0.0003; fails = 0; g_jitFillUntil = now + 1.5; JitSync(0.025); }
-    else {
-        long fly = g_jitSeq - *(volatile long*)&g_jitShown;
-        bool off = fly < 0 || fly > 4;
-        if (off || InterlockedExchange(&g_jitResync, 0)) {
-            if (g_jitOn && now - lastFix > 2 && fails < 8) { lastFix = now; ++fails; JitSync(std::max(0.012, 1.5 * P)); Log("cushion: frames counted again (%ld in flight)", fly); }
-            else if (off) { AcquireSRWLockExclusive(&g_jitLock); g_jitSeq = g_jitShown + (fly < 0 ? 0 : 2); ReleaseSRWLockExclusive(&g_jitLock); }
-        }
+    static double fillUntil; static int timeouts;
+    double now = NowSec();
+    if (fresh) {
+        // frames from before are still on their way: let them out first (25 ms without a new one, 150 ms at most), then count from there
+        if (g_gateOn && g_gateEvent) while (WaitForSingleObject(g_gateEvent, 25) == WAIT_OBJECT_0 && NowSec() - now < 0.15) {}
+        now = NowSec(); g_gate = ReserveGate(); fillUntil = now + 1.5; timeouts = 0;
+        InterlockedExchange(&g_gateStarted, g_gateShown); InterlockedExchange(&g_gateFull, 1);
     }
-    long seq = g_jitSeq; bool held = false;
-    if (g_jitOn) {
+    if (g_gateOn && g_gateEvent) {
         LONG n = g_tcAlt ? *(volatile LONG*)(g_tcAlt + 0x2B4) : 0;
-        LONG64 lq = g_jitLateQpc; double lateAt = lq ? double(lq - g_qpc0.QuadPart) / double(g_qpf.QuadPart) : -10;
-        if (n > 0 || g_capLeft > 0) g_jitFillUntil = now + 1.0;
-        if (now - lateAt < 0.5 && lateAt + 0.5 > g_jitFillUntil) g_jitFillUntil = lateAt + 0.5;
-        InterlockedIncrement(&g_jitTicks);
-        if (now < g_jitFillUntil) { g_jit.Fill(); InterlockedIncrement(&g_jitFilled); }
+        LONG64 lq = g_gateLateQpc; double lateAt = lq ? double(lq - g_qpc0.QuadPart) / double(g_qpf.QuadPart) : -10;
+        if (n > 0 || g_capLeft > 0) fillUntil = std::max(fillUntil, now + 1.0);
+        fillUntil = std::max(fillUntil, lateAt + 0.5);
+        bool cross = now < fillUntil;
+        InterlockedExchange(&g_gateFull, cross); InterlockedIncrement(&g_gateTicks); if (cross) InterlockedIncrement(&g_gateFilled);
+        int lim = g_gate.Limit(cross, now);
+        if (g_gateStarted < g_gateShown) InterlockedExchange(&g_gateStarted, g_gateShown);
+        if (g_gateStarted - g_gateShown <= lim) timeouts = 0;
         else {
-            g_jit.Drain(P);
             g_cuTickStart = 0;                 // waiting, not working
-            while (now - t0 < 0.04) {
-                AcquireSRWLockShared(&g_jitLock);
-                double target = g_jitNext > 0 ? g_jit.Target(seq, g_jitShown, g_jitNext, P) : 0;
-                ReleaseSRWLockShared(&g_jitLock);
-                if (target <= now) break;
-                held = true; JitWait(std::min(target, now + 0.002)); now = NowSec();
+            double end = now + 0.025;
+            for (;;) {
+                if (g_gateStarted - g_gateShown <= lim) { timeouts = 0; break; }
+                double left = end - NowSec();
+                if (left <= 0) {               // a long stall, or the count is wrong: after 3 in a row, count again
+                    InterlockedIncrement(&g_gateTimeouts);
+                    if (++timeouts >= 3) { timeouts = 0; InterlockedExchange(&g_gateStarted, g_gateShown + lim); }
+                    break;
+                }
+                WaitForSingleObject(g_gateEvent, (DWORD)(left * 1000) + 1);
             }
         }
     }
-    AcquireSRWLockExclusive(&g_jitLock);
-    g_jit.start[seq & 15] = NowSec(); g_jit.held[seq & 15] = held; ++g_jitSeq;
-    ReleaseSRWLockExclusive(&g_jitLock);
     LARGE_INTEGER t; QueryPerformanceCounter(&t); g_cuTickStart = t.QuadPart;
+    g_gateStart[g_gateStarted & 15] = NowSec(); InterlockedIncrement(&g_gateStarted);
+}
+
+// If nothing reaches the screen for 1.5 s in gameplay, say so in the log: tells a stopped game from a stopped PC
+static DWORD WINAPI CuWatch(LPVOID)
+{
+    LONG seen = -1; double since = 0; bool told = false;
+    for (;;) {
+        Sleep(250);
+        double now = NowSec(); LONG s = g_gateShown;
+        if (!g_cuActive || s != seen) {
+            if (told) Log("watch: frames reach the screen again (%.1f s without any)", now - since);
+            seen = s; since = now; told = false; continue;
+        }
+        if (told || now - since < 1.5) continue;
+        told = true;
+        LONGLONG ts = g_cuTickStart;
+        Log("watch: no frame has reached the screen for %.1f s; game thread %s, %ld frames on their way", now - since, ts ? "busy" : "waiting", (long)(g_gateStarted - s));
+    }
 }
 
 // game thread, start of every frame. true = the cushion paces the game, the old limiter stays out
@@ -237,7 +240,7 @@ static bool CushionFrame(bool gameplay)
             if (hz >= 50 && f > hz * 95 / 100) f = hz * 95 / 100;
             if (g_cuActive) InterlockedExchange(&g_cuActive, 0);
             InterlockedExchange(&g_cuCur, f); InterlockedExchange(&g_cuWant, 0); g_cuFpsNow = g_cuTop = f; g_cu.Reset(f);
-            Log("cushion: on, %s%d fps on the screen (monitor %d Hz), up to 2 finished frames in reserve", g_cuFree ? "free up to " : "", f, hz);
+            Log("cushion: on, %s%d fps on the screen (monitor %d Hz), up to 2 finished frames in reserve%s", g_cuFree ? "free up to " : "", f, hz, g_gateOn ? " while an area loads" : "");
         }
     }
     bool want = gameplay && decided && use;
@@ -261,8 +264,8 @@ static bool CushionFrame(bool gameplay)
         }
         InterlockedExchange(&g_cuActive, want);
         if (!want) Log("cushion: off (menu or loading)");
-        else JitFrame(true);
-    } else if (want) JitFrame(false);
+        else GateFrame(true);
+    } else if (want) GateFrame(false);
     return want;
 }
 
@@ -291,8 +294,8 @@ static void InstallCushion()
     g_cuFreeMax = IniInt(L"Colchao", L"FpsMaximo", 200); if (g_cuFreeMax < 60) g_cuFreeMax = 60; if (g_cuFreeMax > 480) g_cuFreeMax = 480;   // the game's own 200 fps cap is in the engine wait the cushion skips
     if (g_cuFps < 40) g_cuFps = 40; if (g_cuFps > 480) g_cuFps = 480;
     g_cuMin = IniInt(L"Colchao", L"FpsMinimo", 60); if (g_cuMin < 30) g_cuMin = 30;
-    g_jitOn = IniInt(L"Colchao", L"AtrasoMinimo", 0);
-    if (g_jitOn) Log("cushion: low control delay, frames in reserve only while an area loads");
+    g_gateOn = IniInt(L"Colchao", L"ReservaSoNaTravessia", 0);
+    if (g_gateOn) Log("cushion: frames in reserve only while an area loads");
     g_cu.elastic = IniInt(L"Colchao", L"Elastico", 1) != 0;
     auto nt = (IMAGE_NT_HEADERS64*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
     uint8_t* pr = g_base + 0x4AB5650; uint8_t* ut = g_base + 0x601EC00; uint8_t* mt = g_base + 0x918030;
@@ -302,12 +305,13 @@ static void InstallCushion()
     if (nt->FileHeader.TimeDateStamp != 0x63648FAE || memcmp(pr, bp, sizeof bp) || memcmp(ut, bu, sizeof bu) || memcmp(mt, bm, sizeof bm)) {
         Log("cushion: code differs from the analysed build, cushion off"); return;
     }
-    bool hr = false; g_cuTimer = PaceMakeTimer(&hr); g_jitTimer = PaceMakeTimer(&hr);
+    bool hr = false; g_cuTimer = PaceMakeTimer(&hr); g_gateEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     bool ok = MH_CreateHook(pr, (void*)Hk_PresentInternal, (void**)&o_PresentInternal) == MH_OK
            && MH_CreateHook(ut, (void*)Hk_UpdateTime, (void**)&o_UpdateTime) == MH_OK
            && MH_CreateHook(mt, (void*)Hk_MaxTick, (void**)&o_MaxTick) == MH_OK
            && MH_EnableHook(pr) == MH_OK && MH_EnableHook(ut) == MH_OK && MH_EnableHook(mt) == MH_OK;
     g_cuHooked = ok;
+    if (ok) { HANDLE w = CreateThread(nullptr, 0, CuWatch, nullptr, 0, nullptr); if (w) CloseHandle(w); }
     static const uint8_t bw[] = { 0x4C, 0x8B, 0xDC, 0x53, 0x55, 0x56, 0x57, 0x48, 0x81, 0xEC, 0xB8 };
     uint8_t* gw = g_base + 0x5513F50;
     if (ok && g_cu.elastic && (memcmp(gw, bw, sizeof bw) || MH_CreateHook(gw, (void*)Hk_GtWait, (void**)&o_GtWait) != MH_OK || MH_EnableHook(gw) != MH_OK)) {
