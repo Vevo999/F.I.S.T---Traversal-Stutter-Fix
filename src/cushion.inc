@@ -192,7 +192,7 @@ static void JitFrame(bool fresh)
         long fly = g_jitSeq - *(volatile long*)&g_jitShown;
         bool off = fly < 0 || fly > 4;
         if (off || InterlockedExchange(&g_jitResync, 0)) {
-            if (now - lastFix > 2 && fails < 8) { lastFix = now; ++fails; JitSync(std::max(0.012, 1.5 * P)); Log("cushion: frames counted again (%ld in flight)", fly); }
+            if (g_jitOn && now - lastFix > 2 && fails < 8) { lastFix = now; ++fails; JitSync(std::max(0.012, 1.5 * P)); Log("cushion: frames counted again (%ld in flight)", fly); }
             else if (off) { AcquireSRWLockExclusive(&g_jitLock); g_jitSeq = g_jitShown + (fly < 0 ? 0 : 2); ReleaseSRWLockExclusive(&g_jitLock); }
         }
     }
