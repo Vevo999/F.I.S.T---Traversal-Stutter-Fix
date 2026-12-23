@@ -9,7 +9,7 @@
 //      stays even while the threads stall and catch up.
 // The image does not change. Cost: about 2 frames more input delay and a fixed fps (120 by default).
 #include "cushion_core.h"
-static int g_cuFree, g_cuTravFps = 120, g_cuPkgs = 6;   // Fps=0: free fps, bigger cushion only while an area loads
+static int g_cuFree, g_cuFreeMax = 200, g_cuTravFps = 120, g_cuPkgs = 6;   // Fps=0: free fps, bigger cushion only while an area loads
 static volatile LONG g_cuWant;                            // fps wanted right now (free mode)
 static int g_cuOn, g_cuFps = 120, g_cuMin = 60; static bool g_cuHooked;
 static CushionCore g_cu;
@@ -126,7 +126,7 @@ static bool CushionFrame(bool gameplay)
         decided = true; use = !CuFrameGen();
         if (!use) Log("cushion: frame generation is on, cushion off (it needs Reflex)");
         else {
-            int hz = GameMonitorHz(), f = g_cuFree ? 200 : g_cuFps;
+            int hz = GameMonitorHz(), f = g_cuFree ? g_cuFreeMax : g_cuFps;
             if (hz >= 50 && f > hz * 95 / 100) f = hz * 95 / 100;
             if (g_cuActive) InterlockedExchange(&g_cuActive, 0);
             InterlockedExchange(&g_cuCur, f); InterlockedExchange(&g_cuWant, f); g_cu.Reset(f);
@@ -164,6 +164,7 @@ static void InstallCushion()
     if (!g_cuOn) { Log("cushion: off ([Colchao] Ativar=0)"); return; }
     g_cuFps = IniInt(L"Colchao", L"Fps", 120); g_cuFree = g_cuFps == 0;
     g_cuTravFps = IniInt(L"Colchao", L"FpsTravessia", 120); if (g_cuTravFps < 60) g_cuTravFps = 60; if (g_cuTravFps > 200) g_cuTravFps = 200;
+    g_cuFreeMax = IniInt(L"Colchao", L"FpsMaximo", 200); if (g_cuFreeMax < 60) g_cuFreeMax = 60; if (g_cuFreeMax > 200) g_cuFreeMax = 200;
     if (g_cuFps < 40) g_cuFps = 40; if (g_cuFps > 200) g_cuFps = 200;
     g_cuMin = IniInt(L"Colchao", L"FpsMinimo", 60); if (g_cuMin < 30) g_cuMin = 30;
     g_cu.elastic = IniInt(L"Colchao", L"Elastico", 1) != 0;
