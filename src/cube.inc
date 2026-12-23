@@ -31,6 +31,34 @@ static volatile LONG64 g_cubeBytes; static LONG64 g_cubeParked, g_cubeInOrder; s
 static HANDLE g_cubeEvt; static void* volatile g_cubeKnownTex;   // cubemap array already in use (written in order before)
 struct CubePend { void* tex; UINT face, arr, mip, w; uint8_t* buf; };
 static CubePend g_cubePend[8]; static int g_cubeDefer = -1, g_cubeSize; static LONG64 g_cubeQueued, g_cubeRhiFail;
+// 1.17.0: buffers are kept for the next area (fresh memory costs a page fault every 4 KB, ~13,000 for a big area)
+static SRWLOCK g_cubePoolLock = SRWLOCK_INIT; static uint8_t* g_cubePool[13]; static LONG64 g_cubePoolBytes;
+static inline int CubeClass(UINT w) { int k = 0; while ((1u << k) < w) ++k; return k > 12 ? 12 : k; }
+static uint8_t* CubeBuf(UINT w)
+{
+    int k = CubeClass(w);
+    AcquireSRWLockExclusive(&g_cubePoolLock);
+    uint8_t* b = g_cubePool[k];
+    if (b) { g_cubePool[k] = *(uint8_t**)b; g_cubePoolBytes -= (LONG64)w * w * 8; }
+    ReleaseSRWLockExclusive(&g_cubePoolLock);
+    return b ? b : (uint8_t*)malloc((size_t)w * w * 8);
+}
+static void CubeBufFree(uint8_t* b, UINT w)
+{
+    AcquireSRWLockExclusive(&g_cubePoolLock);
+    bool keep = g_cubePoolBytes < (64ll << 20);
+    if (keep) { int k = CubeClass(w); *(uint8_t**)b = g_cubePool[k]; g_cubePool[k] = b; g_cubePoolBytes += (LONG64)w * w * 8; }
+    ReleaseSRWLockExclusive(&g_cubePoolLock);
+    if (!keep) free(b);
+}
+static void CubePoolFill(UINT size)       // once, behind the first loading screen: enough for ~40 captures
+{
+    static bool done; if (done || !size || size > 256) return; done = true;
+    for (UINT w = size; w >= 32; w >>= 1) for (int i = 0; i < 240 && g_cubePoolBytes < (56ll << 20); ++i) {
+        uint8_t* b = (uint8_t*)malloc((size_t)w * w * 8); if (!b) return;
+        memset(b, 0, (size_t)w * w * 8); CubeBufFree(b, w);
+    }
+}
 static void CubeWrite(CubeCmd* c)
 {
     void* rhi = *(void**)(g_base + 0x8895E88);
@@ -52,7 +80,7 @@ static void CubeCmdExec(CubeCmd* c, void* list, void* ctx)
     g_cubeKnownTex = c->tex;
     LeaveCriticalSection(&g_cubeQcs);
     InterlockedExchangeAdd64(&g_cubeBytes, -(LONG64)c->w * c->w * 8);
-    free(c->buf); free(c);
+    CubeBufFree(c->buf, c->w); free(c);
 }
 // RHI thread, while a finished frame waits for its slot. The GPU work of that frame was already sent.
 static void CubeParkWork(double until)
@@ -90,7 +118,7 @@ static void* Hk_CubeLockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr,
     if (CubeDeferOk(cmd) && mode == 1 && !tail && stride && (g_cubeSize >> mip) > 0) {
         for (auto& p : g_cubePend) if (!p.buf) {
             UINT w = (UINT)(g_cubeSize >> mip);
-            p.buf = (uint8_t*)malloc((size_t)w * w * 8);
+            p.buf = CubeBuf(w);
             if (!p.buf) break;
             p.tex = tex; p.face = face; p.arr = arr; p.mip = mip; p.w = w;
             *stride = w * 8;
@@ -110,7 +138,7 @@ static void Hk_CubeUnlockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr
 {
     if (g_cubeDefer == 1) for (auto& p : g_cubePend) if (p.buf && p.tex == tex && p.face == face && p.arr == arr && p.mip == mip) {
         CubeCmd* c = (CubeCmd*)malloc(sizeof(CubeCmd));
-        if (!c) { free(p.buf); p.buf = nullptr; return; }
+        if (!c) { CubeBufFree(p.buf, p.w); p.buf = nullptr; return; }
         c->vt = g_cubeCmdVt; c->next = nullptr; c->tex = tex; c->face = face; c->arr = arr; c->mip = mip; c->w = p.w; c->buf = p.buf; c->done = false;
         p.buf = nullptr;
         InterlockedExchangeAdd64(&g_cubeBytes, (LONG64)c->w * c->w * 8);
@@ -144,15 +172,69 @@ static void Hk_UploadCap(void* scene, void* data, void* comp)
     if (always < 0) { always = IniInt(L"Render", L"CubemapNaThreadRHI", 0) ? 1 : 0; Log("cube: upload on the RHI thread %s ([Render] CubemapNaThreadRHI)", always ? "on" : "off"); }
     // at most 64 MB of faces waiting (a map start uploads hundreds of captures at once): above that, the direct path
     g_cubeDefer = (always || (g_cubeFolga && g_cuActive)) && g_cubeBytes < (64ll << 20) ? 1 : 0;
+    if (g_cubeFolga) CubePoolFill((UINT)g_cubeSize);
     g_cubeSynced = false; g_cubeCmd = nullptr; g_cubeTid = GetCurrentThreadId();
     o_UploadCap(scene, data, comp);
     g_cubeTid = 0; g_cubeSynced = false; g_cubeCmd = nullptr;
-    for (auto& p : g_cubePend) if (p.buf) { free(p.buf); p.buf = nullptr; }   // a lock without its unlock (should not happen)
+    for (auto& p : g_cubePend) if (p.buf) { CubeBufFree(p.buf, p.w); p.buf = nullptr; }   // a lock without its unlock (should not happen)
     QueryPerformanceCounter(&b);
     double ms = double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_qpf.QuadPart);
     ++g_cubeUploads; g_cubeMs += ms; if (ms > g_cubeWorstMs) g_cubeWorstMs = ms;
     static int nLog; if (ms >= 2.0 && nLog++ < 40)
         Log("cube: reflection capture upload %.1f ms (RHI flushes %lld, skipped %lld, queued to the RHI thread %lld, size %d)", ms, g_cubeFlushes - f0, g_cubeSkipped - s0, g_cubeQueued, g_cubeSize);
+}
+// 1.17.0 [Render] ReflexosTamanhoFixo. FScene::AllocateReflectionCaptures (0x4E31A60) sizes the reflection cubemap array to
+// 1.5^n of the captures in the loaded areas, growing AND shrinking. Every change creates a new array and copies all
+// faces and mips of all captures into it: 5,000-10,000 texture copies and 25,000-35,000 barriers in one frame, right
+// when an area comes in or goes out. Here the wanted size is always the engine's own maximum (341 captures), so the
+// array is created once behind the loading screen and never again. Same captures, same data, same image.
+// ReflexosPorQuadro: a big area brings 50 captures (50 MB of faces) in one frame. The engine keeps its waiting captures in
+// a static list (0x88C2CC8) that it empties every tick; what does not fit in this frame goes back to that list, so the
+// engine itself hands it over in the next ticks and still drops it if the area is unloaded meanwhile. A capture that
+// has no slot yet is skipped by the renderer, as in the original game before the upload. At most ~15 frames in all.
+typedef void (*AllocCaps_t)(void*, void*, void*, bool, bool);
+static int g_capPerFrame;
+static AllocCaps_t o_AllocCaps; static int g_capFixed; static LONG g_capCalls, g_capResizes, g_capSplits;
+static void Hk_AllocCaps(void* scene, void* caps, void* reason, bool b1, bool b2)
+{
+    static bool decided, fixed;
+    int n = caps ? *(int*)((uint8_t*)caps + 8) : 0;
+    if (!decided && n > 0) {
+        decided = true;
+        int size = ((int (*)())(g_base + 0x5B55650))();
+        LONG64 mb = 341ll * 6 * size * size * 8 * 4 / 3 >> 20;
+        uint8_t* p = g_base + 0x4E31D97;                          // cmp eax,r12d / cmovle r12d,eax  (r12d = maximum)
+        static const uint8_t was[] = { 0x41, 0x3B, 0xC4, 0x44, 0x0F, 0x4E, 0xE0 };
+        DWORD old;
+        if (!g_capFixed) {}
+        else if (mb * 16 > g_vramMB) Log("cube: reflection array of fixed size needs %lld MB, too much for %d MB of VRAM: off", mb, g_vramMB);
+        else if (memcmp(p, was, sizeof was) || !VirtualProtect(p, 7, PAGE_EXECUTE_READWRITE, &old)) Log("cube: reflection array of fixed size: code differs, off");
+        else {
+            fixed = true; memset(p, 0x90, 7); VirtualProtect(p, 7, old, &old); FlushInstructionCache(GetCurrentProcess(), p, 7);
+            Log("cube: reflection array created once at full size (%lld MB, captures of %d px): no more full copies when an area comes in or out", mb, size);
+        }
+    }
+    int had = *(int*)((uint8_t*)scene + 0x1610);
+    static int left, k;
+    if (fixed && g_capPerFrame > 0 && g_cuActive && !b1 && !b2 && n > g_capPerFrame) {
+        if (n > left) k = std::max(g_capPerFrame, (n + 14) / 15);
+        struct Arr { void** d; int num, max; };
+        Arr* a = (Arr*)caps; Arr* w = (Arr*)(g_base + 0x88C2CC8);
+        typedef void (*Grow_t)(void*, int);
+        for (int i = k; i < n; ++i) {
+            int old = w->num++;
+            if (w->num > w->max) ((Grow_t)(g_base + 0x84A730))(w, old);
+            w->d[old] = a->d[i];
+        }
+        if (n > k) { a->num = k; left = n - k; ++g_capSplits; } else left = 0;
+    } else left = 0;
+    o_AllocCaps(scene, caps, reason, b1, b2);
+    int has = *(int*)((uint8_t*)scene + 0x1610);
+    if (n > 0) {
+        ++g_capCalls; static int logs;
+        if (has != had) ++g_capResizes;
+        if (logs++ < 100) Log("cube: area brought %d reflection captures, array %d -> %d%s", n, had, has, has != had ? " (recreated)" : left > 0 ? ", shared by several frames" : "");
+    }
 }
 static void InstallCubeFix()
 {
@@ -169,6 +251,9 @@ static void InstallCubeFix()
            && MH_CreateHook(up, (void*)Hk_UploadCap, (void**)&o_UploadCap) == MH_OK
            && MH_EnableHook(lk) == MH_OK && MH_EnableHook(ul) == MH_OK && MH_EnableHook(up) == MH_OK;
     Log("cube: reflection capture upload without repeated RHI flushes %s", ok ? "on" : "FAILED");
+    g_capFixed = IniInt(L"Render", L"ReflexosTamanhoFixo", 1); g_capPerFrame = IniInt(L"Render", L"ReflexosPorQuadro", 4);
+    uint8_t* ac = g_base + 0x4E31A60; static const uint8_t pa[] = { 0x48, 0x8B, 0xC4, 0x44, 0x88, 0x48, 0x20, 0x4C, 0x89, 0x40, 0x18 };
+    if (memcmp(ac, pa, sizeof pa) || MH_CreateHook(ac, (void*)Hk_AllocCaps, (void**)&o_AllocCaps) != MH_OK || MH_EnableHook(ac) != MH_OK) Log("cube: reflection array hook FAILED");
 }
 static void CubeReport()
 {

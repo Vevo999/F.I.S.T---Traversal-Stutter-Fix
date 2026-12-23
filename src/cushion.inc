@@ -15,7 +15,8 @@ static int g_cuOn, g_cuFps = 120, g_cuMin = 60; static bool g_cuHooked;
 static CushionCore g_cu;
 static volatile LONG g_cuActive, g_cuSeen, g_cuReflexSent;
 static volatile LONG g_cuCur;
-static volatile LONGLONG g_cuTickStart;
+static volatile LONGLONG g_cuTickStart;                   // game thread working since (0 = it is waiting for the render thread)
+static LONG g_cuStretched;
 static HANDLE g_cuTimer;
 // statistics of the last minute (RHI thread writes, except the g_cuSlow counter)
 static uint32_t g_cuHist[1000]; static LONG g_cuN, g_cuLate; static double g_cuMax, g_cuHeld, g_cuLastShown, g_cuNextLog;
@@ -39,10 +40,19 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     if (!g_cuActive) { g_cuLastShown = 0; return o_PresentInternal(vp, sync); }
     double now = NowSec();
     if (g_cuFree) g_cu.Glide(1.0 / (g_cuWant < g_cuCur ? g_cuWant : g_cuCur));
-    LONGLONG ts = g_cuTickStart;
-    double age = ts ? now - double(ts - g_qpc0.QuadPart) / double(g_qpf.QuadPart) : 0;
-    double t = g_cu.Slot(now, age);
-    if (t > now) { CubeParkWork(t); CuWaitUntil(t); g_cuHeld += (t - now) * 1000; now = NowSec(); }
+    double t = g_cu.Slot(now), t0 = now;
+    if (t > now) {
+        CubeParkWork(t); CuWaitUntil(t); now = NowSec();
+        // The game thread has been working on one frame for longer than an interval: a stall is under way. Share it:
+        // this frame stays up to 40% longer on the screen instead of leaving the whole gap to one frame later
+        LONGLONG ts = g_cuTickStart;
+        if (g_cu.elastic && ts && now - double(ts - g_qpc0.QuadPart) / double(g_qpf.QuadPart) > 1.2 * g_cu.P) {
+            double lim = t + 0.4 * g_cu.P;
+            while (now < lim && g_cuTickStart == ts) { CuWaitUntil(std::min(lim, now + 0.00025)); now = NowSec(); }
+            g_cu.Stretch(now - t); ++g_cuStretched;
+        }
+        g_cuHeld += (now - t0) * 1000;
+    }
     double late = g_cu.Shown(now);
     if (g_cuLastShown > 0) {
         double ms = (now - g_cuLastShown) * 1000;
@@ -63,8 +73,9 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     if (now >= g_cuNextLog) {
         if (g_cuNextLog > 0 && g_cuN > 10) {
             auto pct = [](double p) { LONG want = (LONG)(g_cuN * p), a = 0; for (int i = 0; i < 1000; ++i) { a += g_cuHist[i]; if (a > want) return (i + 0.5) / 10; } return 100.0; };
-            Log("cushion: last minute %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded",
-                g_cuN, (long)g_cuCur, pct(.5), pct(.99), pct(.999), g_cuMax, (long)InterlockedExchange(&g_cuSlow, 0), g_cuLate, g_cuHeld / g_cuN, (long)InterlockedExchange(&g_cuAreas, 0));
+            Log("cushion: last minute %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded, %ld frames held a little longer to share a stall",
+                g_cuN, (long)g_cuCur, pct(.5), pct(.99), pct(.999), g_cuMax, (long)InterlockedExchange(&g_cuSlow, 0), g_cuLate, g_cuHeld / g_cuN, (long)InterlockedExchange(&g_cuAreas, 0), g_cuStretched);
+        g_cuStretched = 0;
         }
         memset(g_cuHist, 0, sizeof g_cuHist); g_cuN = g_cuLate = 0; g_cuMax = g_cuHeld = 0; g_cuNextLog = now + 60;
     }
@@ -100,6 +111,16 @@ static bool Hk_MaxTick(void* self, float fps)
     return true;
 }
 
+// GameThreadWaitForTask: the game thread is waiting for the render thread, not working
+typedef void (*GtWait_t)(void*, void*, void*, void*);
+static GtWait_t o_GtWait;
+static void Hk_GtWait(void* a, void* b, void* c, void* d)
+{
+    bool gt = GetCurrentThreadId() == g_mainTid;
+    if (gt) g_cuTickStart = 0;
+    o_GtWait(a, b, c, d);
+    if (gt) { LARGE_INTEGER t; QueryPerformanceCounter(&t); g_cuTickStart = t.QuadPart; }
+}
 static void CuSetCVar(const wchar_t* name, const wchar_t* v)
 {
     void* cm = ConsoleManager(); void* c = cm ? FindCVar(cm, name) : nullptr;
@@ -198,6 +219,11 @@ static void InstallCushion()
            && MH_CreateHook(mt, (void*)Hk_MaxTick, (void**)&o_MaxTick) == MH_OK
            && MH_EnableHook(pr) == MH_OK && MH_EnableHook(ut) == MH_OK && MH_EnableHook(mt) == MH_OK;
     g_cuHooked = ok;
+    static const uint8_t bw[] = { 0x4C, 0x8B, 0xDC, 0x53, 0x55, 0x56, 0x57, 0x48, 0x81, 0xEC, 0xB8 };
+    uint8_t* gw = g_base + 0x5513F50;
+    if (ok && g_cu.elastic && (memcmp(gw, bw, sizeof bw) || MH_CreateHook(gw, (void*)Hk_GtWait, (void**)&o_GtWait) != MH_OK || MH_EnableHook(gw) != MH_OK)) {
+        g_cu.elastic = false; Log("cushion: game thread wait not found, stalls are not shared between frames");
+    }
     if (ok && g_cuFree) Log("cushion: free fps, %d fps only while an area loads (%s)", g_cuTravFps, EnsureFlushHook() ? "loader watched" : "loader NOT found");
     Log("cushion: ready, starts with gameplay in DirectX 12 (%s)", ok ? "3 of 3 hooks" : "hooks FAILED, off");
 }

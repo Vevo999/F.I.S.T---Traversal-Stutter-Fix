@@ -8,7 +8,7 @@
 
 struct CushionCore {
     double P = 1.0 / 120;          // steady interval between two frames on the screen
-    bool elastic = true;           // open the interval a little when a stall longer than the cushion is under way
+    bool elastic = true;           // open the interval a little while a stall is under way, so it is shared by several frames
     double next = 0;               // slot of the next frame (0 = start a new grid)
     std::atomic<long long> debtUs{0};      // screen time the game clock has not advanced yet
     std::atomic<long long> eatUs{0}, eatAtUs{-10000000};   // already given to the game in one piece (pause, load)
@@ -17,14 +17,11 @@ struct CushionCore {
 
     void Reset(double fps) { P = 1.0 / fps; next = 0; debtUs = 0; eatUs = 0; eatAtUs = -10000000; li = ln = 0; }
 
-    // RHI thread: when may this frame be shown? gameAge = how long the current game frame has been running
-    double Slot(double now, double gameAge)
-    {
-        if (next == 0) return now;
-        double t = next;
-        if (elastic && gameAge > 2 * P) t += 0.2 * P;
-        return t > now ? t : now;
-    }
+    // RHI thread: when may this frame be shown?
+    double Slot(double now) const { return next > now ? next : now; }
+    // RHI thread: a stall is under way and this frame is held dt longer on purpose. It counts as screen time the game
+    // clock still owes, but not as a missed slot
+    void Stretch(double dt) { if (next == 0) return; next += dt; debtUs += (long long)(dt * 1e6); }
     // RHI thread: the frame goes out at 'now'. Returns how late it is for its slot (0 = on time)
     double Shown(double now)
     {
@@ -51,7 +48,7 @@ struct CushionCore {
     // RHI thread, free fps mode: the interval glides to the wanted one (no step in the frametime line)
     void Glide(double wantP)
     {
-        if (P < wantP) P = std::min(wantP, P * 1.04);
+        if (P < wantP) P = std::min(wantP, P * 1.08);
         else if (P > wantP) P = std::max(wantP, P * 0.99);
     }
     void SetFps(double fps) { P = 1.0 / fps; li = ln = 0; }
