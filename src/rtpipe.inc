@@ -19,6 +19,7 @@
 // the same for ~3 frames, or every 0.12 s while it keeps changing.
 typedef void* (*GetRtPipeline_t)(void* list, uint8_t* init, uint32_t flags); static GetRtPipeline_t o_GetRtPipeline;
 typedef void* (*FindRtPipeline_t)(const void* sig); static FindRtPipeline_t g_findRtPipeline;   // by signature; marks it as used
+static volatile LONG g_rtBypass;                           // 1 = the engine's own way (reflection test)
 static double g_rtMax;                                     // longest wait for the reserve, s; 0 = off
 struct RtSig {                                             // start of the initializer = the engine's signature
     uint32_t payload; uint8_t indexing, pad[3]; uint64_t raygen, miss, hit, callable;
@@ -61,6 +62,10 @@ static void* Hk_GetRtPipeline(void* list, uint8_t* init, uint32_t flags)
         void* r = o_GetRtPipeline(list, init, flags);
         if (g_cuActive && RtPending(r) && InterlockedIncrement(&waits) <= 40) Log("rt: the frame waits for a pipeline of game+0x%llX", (unsigned long long)(from - g_base));
         return r;
+    }
+    if (g_rtBypass) {
+        void* r = o_GetRtPipeline(list, init, flags);
+        return r ? r : o_GetRtPipeline(list, init, 0);
     }
     static RtSwitch sw[4]; static double full, next; static int logs, turn;
     const RtSig& want = *(const RtSig*)init; RtSwitch* s = nullptr;
