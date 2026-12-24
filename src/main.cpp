@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.23.0"
+#define FIX_VERSION "1.23.1"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -360,7 +360,7 @@ static volatile bool g_tickHooked;
 static void PushSpike(LONGLONG beg, LONGLONG end, double ms, double median, char kind);
 static double g_medianMs = 7.0;
 static bool g_dispOn;
-static void ReflApply();
+static void ReflApply(); static void ShadowApply();
 static void DisplayCacheReset(const char* why);
 static BOOL WINAPI Hk_PeekMessageW(LPMSG msg, HWND wnd, UINT a, UINT b, UINT rm)
 {
@@ -382,7 +382,7 @@ static BOOL WINAPI Hk_PeekMessageW(LPMSG msg, HWND wnd, UINT a, UINT b, UINT rm)
             ApplyCVars("game thread");
             g_nextCvarTry = now + 2.0;
         }
-        ReflApply();
+        ReflApply(); ShadowApply();
         g_lastCall = t.QuadPart;
     }
     BOOL r = o_PeekMessageW(msg, wnd, a, b, rm);
@@ -415,6 +415,7 @@ static uint8_t* volatile g_tcAlt; static bool EnsureFlushHook();
 #include "deepreserve.inc"
 #include "rtpipe.inc"
 #include "refltest.inc"
+#include "shadowtest.inc"
 #include "gpuclock.inc"
 #include "engineini.inc"
 #include "popin.inc"
@@ -695,7 +696,7 @@ static void Init()
     InstallMeshGate(); InstallLightAhead(); InstallEarlyArea();
     InstallDeepReserve();
     InstallFlushDelay();
-    InstallRtSwitch(); InstallReflTest();
+    InstallRtSwitch(); InstallReflTest(); InstallShadowTest();
     InstallGpuClock();
     if (PatchIat("USER32.dll", "PeekMessageW", (void*)Hk_PeekMessageW, (void**)&o_PeekMessageW)) Log("hook: game thread frame hook on");
     g_wantAlt = IniInt(L"Carregamento", L"AsyncLoadingThread", 1);
