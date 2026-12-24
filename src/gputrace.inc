@@ -108,11 +108,11 @@ static void BarReport()
 static void STDMETHODCALLTYPE Hk_DrawI(void* c, UINT v, UINT i, UINT a, UINT b) { BFL(c); GADD(G_DRAW, 1); GADD(G_TRIS, (UINT64)v * i / 3); o_DrawI(c, v, i, a, b); }
 static void STDMETHODCALLTYPE Hk_DrawII(void* c, UINT n, UINT i, UINT a, INT b, UINT d) { BFL(c); GADD(G_DRAW, 1); GADD(G_TRIS, (UINT64)n * i / 3); o_DrawII(c, n, i, a, b, d); }
 static void STDMETHODCALLTYPE Hk_Disp(void* c, UINT x, UINT y, UINT z) { BFL(c); GADD(G_DISPATCH, 1); GADD(G_GROUPS, (UINT64)x * y * z); o_Disp(c, x, y, z); }
-static void STDMETHODCALLTYPE Hk_CopyBuf(void* c, void* d, UINT64 dofs, void* s, UINT64 sofs, UINT64 n) { BarCopy(c, d, s); GADD(G_COPYBUF, 1); GADD(G_COPYBYTES, n); o_CopyBuf(c, d, dofs, s, sofs, n); }
 // who records the texture copies: 1 in 32 calls the caller chain is sampled; spike lines show the top chains
-struct CopyChain { uintptr_t a[6]; LONG n; };
+struct CopyChain { uintptr_t a[6]; LONG n; LONG kb; };        // kb > 0: buffer copies (their size), 0: texture copies
 static CopyChain g_ccTab[24]; static volatile LONG g_ccLock, g_ccTick;
-static void SampleCopyCaller()
+static volatile LONG g_cbTick;
+static void SampleCopyCaller(LONG kb = 0)
 {
     void* bt[8] = {}; USHORT n = RtlCaptureStackBackTrace(2, 8, bt, nullptr);
     uintptr_t a[6] = {}; int k = 0;
@@ -120,20 +120,23 @@ static void SampleCopyCaller()
     if (!k) return;
     if (InterlockedExchange(&g_ccLock, 1)) return;
     int free = -1, hit = -1;
-    for (int i = 0; i < 24; ++i) { if (!g_ccTab[i].n) { if (free < 0) free = i; continue; } if (!memcmp(g_ccTab[i].a, a, sizeof a)) { hit = i; break; } }
-    if (hit >= 0) ++g_ccTab[hit].n; else if (free >= 0) { memcpy(g_ccTab[free].a, a, sizeof a); g_ccTab[free].n = 1; }
+    for (int i = 0; i < 24; ++i) { if (!g_ccTab[i].n) { if (free < 0) free = i; continue; } if (!memcmp(g_ccTab[i].a, a, sizeof a) && !g_ccTab[i].kb == !kb) { hit = i; break; } }
+    if (hit >= 0) { ++g_ccTab[hit].n; g_ccTab[hit].kb += kb; } else if (free >= 0) { memcpy(g_ccTab[free].a, a, sizeof a); g_ccTab[free].n = 1; g_ccTab[free].kb = kb; }
     InterlockedExchange(&g_ccLock, 0);
 }
+static void STDMETHODCALLTYPE Hk_CopyBuf(void* c, void* d, UINT64 dofs, void* s, UINT64 sofs, UINT64 n) { BarCopy(c, d, s); GADD(G_COPYBUF, 1); GADD(G_COPYBYTES, n); if ((InterlockedIncrement(&g_cbTick) & 15) == 0) SampleCopyCaller((LONG)(n >> 10) + 1); o_CopyBuf(c, d, dofs, s, sofs, n); }
 static void STDMETHODCALLTYPE Hk_CopyTex(void* c, const void* d, UINT x, UINT y, UINT z, const void* s, const void* b)
 { BarCopy(c, d ? *(void* const*)d : nullptr, s ? *(void* const*)s : nullptr); GADD(G_COPYTEX, 1); if ((InterlockedIncrement(&g_ccTick) & 31) == 0) SampleCopyCaller(); o_CopyTex(c, d, x, y, z, s, b); }
 static void CopyCallersReport(bool print)
 {
     while (InterlockedExchange(&g_ccLock, 1)) YieldProcessor();
     if (print) {
-        for (int r = 0; r < 3; ++r) {
-            int best = -1; for (int i = 0; i < 24; ++i) if (g_ccTab[i].n > 0 && (best < 0 || g_ccTab[i].n > g_ccTab[best].n)) best = i;
-            if (best < 0) break;
-            char line[300]; int L = snprintf(line, sizeof line, "  texture copies made by (%ld samples):", g_ccTab[best].n * 32);
+        for (int r = 0; r < 6; ++r) {                                  // 3 for textures, then 3 for buffers
+            int best = -1; for (int i = 0; i < 24; ++i) if (g_ccTab[i].n > 0 && (g_ccTab[i].kb > 0) == (r >= 3) && (best < 0 || g_ccTab[i].n > g_ccTab[best].n)) best = i;
+            if (best < 0) continue;
+            char line[300]; int L;
+            if (r < 3) L = snprintf(line, sizeof line, "  texture copies made by (%ld samples):", g_ccTab[best].n * 32);
+            else L = snprintf(line, sizeof line, "  buffer copies made by (about %ld copies, %.1f MB):", g_ccTab[best].n * 16, g_ccTab[best].kb * 16 / 1024.0);
             for (int j = 0; j < 6 && g_ccTab[best].a[j]; ++j) L += snprintf(line + L, sizeof line - L, " game+0x%llX", (unsigned long long)g_ccTab[best].a[j]);
             Log("%s", line);
             g_ccTab[best].n = -g_ccTab[best].n;   // printed
@@ -148,6 +151,7 @@ static void STDMETHODCALLTYPE Hk_ClearRtv(void* c, D3D12_CPU_DESCRIPTOR_HANDLE h
 static void STDMETHODCALLTYPE Hk_ExecInd(void* c, void* sig, UINT m, void* a, UINT64 ao, void* cb, UINT64 co) { BFL(c); GADD(G_INDIRECT, 1); o_ExecInd(c, sig, m, a, ao, cb, co); }
 static void STDMETHODCALLTYPE Hk_SetPso(void* c, void* p) { GADD(G_PSO, 1); o_SetPso(c, p); }
 static void STDMETHODCALLTYPE Hk_SetPso1(void* c, void* p) { GADD(G_PSO, 1); o_SetPso1(c, p); }
+static volatile LONG g_blasFast, g_blasSlow;                      // builds asked as "fast build" / anything else
 static void STDMETHODCALLTYPE Hk_BuildAS(void* c, const void* desc, UINT n, const void* pb)
 {
     BFL(c);
@@ -155,7 +159,7 @@ static void STDMETHODCALLTYPE Hk_BuildAS(void* c, const void* desc, UINT n, cons
     UINT type = *(const UINT*)(d + 8), flags = *(const UINT*)(d + 12), num = *(const UINT*)(d + 16), layout = *(const UINT*)(d + 20);
     if (type == 0) { GADD(G_TLAS, 1); GADD(G_TLASINST, num); }
     else {
-        if (flags & 0x20) GADD(G_BLASUPD, 1); else GADD(G_BLAS, 1);
+        if (flags & 0x20) GADD(G_BLASUPD, 1); else { GADD(G_BLAS, 1); InterlockedIncrement(flags & 8 ? &g_blasFast : &g_blasSlow); }
         UINT64 tris = 0;
         const uint8_t* arr = *(const uint8_t* const*)(d + 24);
         for (UINT i = 0; arr && i < num && i < 4096; ++i) {
@@ -177,6 +181,7 @@ static void STDMETHODCALLTYPE Hk_Rays(void* c, const void* desc)
 }
 // 1.15.14: render/GPU stalls. With the frame limiter the game thread has slack, so a render-thread or GPU stall
 // does not show as a slow game frame; it shows as a gap between two GPU submissions of the RHI thread.
+#include "gputime.inc"
 static LONGLONG g_lastRhiSubmit;
 static void STDMETHODCALLTYPE Hk_Exec(void* q, UINT n, void* const* l)
 {
@@ -185,10 +190,11 @@ static void STDMETHODCALLTYPE Hk_Exec(void* q, UINT n, void* const* l)
         LARGE_INTEGER t; QueryPerformanceCounter(&t);
         if (g_lastRhiSubmit && g_tcArmed && g_monitor) {
             double ms = double(t.QuadPart - g_lastRhiSubmit) * 1000.0 / double(g_qpf.QuadPart);
-            double thr = g_medianMs * 2.2; if (thr < 15.0) thr = 15.0;
+            double thr = g_medianMs * 2.2; if (thr < 15.0) thr = 15.0; if (g_cuActive) thr = 10.0;   // with the cushion the wait for the slot is regular
             if (ms >= thr && ms < 1000) PushSpike(g_lastRhiSubmit, t.QuadPart, ms, g_medianMs, 'R');
         }
         g_lastRhiSubmit = t.QuadPart;
+        o_Exec(q, n, l); GtSubmit(q); return;
     }
     o_Exec(q, n, l);
 }
@@ -263,6 +269,7 @@ static void InstallGpuTrace()
     if (q) q->Release();
     dev->Release();
     g_gpuOn = n > 0 && IniInt(L"Profiler", L"GpuCounters", 1);
+    g_gtWant = g_gpuOn && IniInt(L"Profiler", L"TempoGpu", 0);
     Log("gpu: GPU work counters on (%d of 16 D3D12 calls%s)", n, l4 ? "" : ", no ray tracing interface");
 }
 
