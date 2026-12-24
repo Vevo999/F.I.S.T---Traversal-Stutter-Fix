@@ -13,9 +13,9 @@ struct CushionCore {
     std::atomic<long long> debtUs{0};      // screen time the game clock has not advanced yet
     std::atomic<long long> eatUs{0}, eatAtUs{-10000000};   // already given to the game in one piece (pause, load)
     // adaptive fps (1.17.1): follows what the PC holds in the current place, down in ~0.3 s, up again when there is room
-    int aN = 0, aLate = 0; double aSlack = 0, aRoomSince = -1, aFailFps = 0, aHoldUntil = 0, aHold = 10, aUpAt = -1e9;
+    int aN = 0, aLate = 0; double aSlack = 0, aRoomSince = -1, aFailFps = 0, aHoldUntil = 0, aHold = 5, aUpAt = -1e9;
 
-    void Reset(double fps) { P = 1.0 / fps; next = 0; debtUs = 0; eatUs = 0; eatAtUs = -10000000; aN = aLate = 0; aSlack = 0; aRoomSince = -1; aFailFps = 0; aHoldUntil = 0; aHold = 10; aUpAt = -1e9; }
+    void Reset(double fps) { P = 1.0 / fps; next = 0; debtUs = 0; eatUs = 0; eatAtUs = -10000000; aN = aLate = 0; aSlack = 0; aRoomSince = -1; aFailFps = 0; aHoldUntil = 0; aHold = 5; aUpAt = -1e9; }
 
     // RHI thread: when may this frame be shown?
     double Slot(double now) const { return next > now ? next : now; }
@@ -39,12 +39,13 @@ struct CushionCore {
     }
     // RHI thread, every frame at the wanted interval: how late it was and how long before its slot it was ready.
     // Returns the fps to go for from now on. A single stall (1-3 late frames) does not lower it; a place that is too
-    // heavy does. A level that failed right after a step up is not tried again for a while (10 s, doubling up to 80 s)
+    // heavy does. A level that failed right after a step up is not tried again for a while (5 s, doubling up to 15 s;
+    // it was 10 to 80 s until 1.20.3, which left the fps low for over a minute after a short heavy moment)
     double Adapt(double now, double fps, double lo, double hi, double late, double slack)
     {
         ++aN; aSlack += slack / P; if (late > std::max(0.00015, P / 20)) ++aLate;
         if (aN >= 30 && aLate >= 10) {         // a third of the last frames missed: too fast for this place
-            if (now - aUpAt < 5) { aFailFps = fps; aHoldUntil = now + aHold; aHold = std::min(80.0, aHold * 2); }
+            if (now - aUpAt < 5) { aFailFps = fps; aHoldUntil = now + aHold; aHold = std::min(15.0, aHold * 2); }
             aN = aLate = 0; aSlack = 0; aRoomSince = -1;
             return std::max(lo, fps * 0.95);
         }
@@ -53,7 +54,7 @@ struct CushionCore {
         bool rough = aLate >= 6;               // 10% of 60: the line is uneven
         aN = aLate = 0; aSlack = 0;
         if (rough) {
-            if (now - aUpAt < 5) { aFailFps = fps; aHoldUntil = now + aHold; aHold = std::min(80.0, aHold * 2); }
+            if (now - aUpAt < 5) { aFailFps = fps; aHoldUntil = now + aHold; aHold = std::min(15.0, aHold * 2); }
             aRoomSince = -1; return std::max(lo, fps * 0.97);
         }
         if (!room || fps >= hi) { aRoomSince = -1; return fps; }
