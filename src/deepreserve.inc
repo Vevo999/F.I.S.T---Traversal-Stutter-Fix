@@ -19,7 +19,7 @@ static void Hk_EndViewport(void* list, void* vp, bool present, bool vsync)     /
     uint32_t idx = *(uint32_t*)(g_base + 0x8896BA4);
     if (*(g_base + 0x8895E96) && idx < 2) {                                     // RHI thread in use
         uint8_t** slot = (uint8_t**)(g_base + 0x8889C80) + (1 - idx);           // fence of the previous frame: waited for in the call below
-        int want = g_cuActive && g_gateFull ? g_deep : 0;
+        int want = g_cuActive && g_resDeep ? g_deep : 0;
         if (want || n) {
             if (*slot) { held[n++] = *slot; *slot = nullptr; }
             if (n > want) {                                                     // wait for the newest one that must be done by now
@@ -70,7 +70,7 @@ int FlushPoint(void* list)                                                      
         }
         g_flSkipped = g_flDone = 0; g_flWait = g_flWaitMax = g_flFree = g_flFreeMax = 0; memset(g_waiters, 0, sizeof g_waiters); next = now + 20;
     }
-    bool want = g_cuActive && g_gateFull;
+    bool want = g_cuActive && g_resFlush;
     g_deepNow = want;
     if (!want && !run) return 0;
     if (want && ++run < g_flushEvery) { ++g_flSkipped; return 1; }
@@ -106,7 +106,7 @@ static void InstallDeepReserve()
 {
     g_deep = IniInt(L"Colchao", L"ReservaExtra", 0); if (g_deep <= 0) return; if (g_deep > 2) g_deep = 2;
     if (!g_cuHooked) return;
-    if (!g_gateOn) g_gateFull = 1;
+    if (!g_gateOn) g_gateFull = g_resDeep = g_resFlush = 1;
     uint8_t* p = g_base + 0x54DB340;
     static const uint8_t sig[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x54 };
     static const uint8_t tail[] = { 0xBE, 0x01, 0x00, 0x00, 0x00, 0x2B, 0x35 };   // mov esi,1 / sub esi,[index]

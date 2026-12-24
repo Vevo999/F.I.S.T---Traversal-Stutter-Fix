@@ -24,6 +24,7 @@ static LONG g_cuStretched, g_cuSteps; static double g_cuFpsNow = 120, g_cuTop = 
 static HANDLE g_cuTimer;
 static ReserveGate g_gate; static int g_gateOn; static HANDLE g_gateEvent;       // the event is set every time a frame is shown
 static volatile LONG g_gateStarted, g_gateShown, g_gateFull;                      // frames started / shown, reserve wanted right now
+static volatile LONG g_resDeep, g_resFlush;                                          // parts of the reserve still in use (deepreserve.inc)
 static double g_gateStart[16];                                                    // start of each frame (game thread writes)
 static volatile LONG g_gateFilled, g_gateTicks, g_gateTimeouts; static volatile LONG64 g_gateLateQpc;
 static double g_cuDelay; static LONG g_cuDelayN;           // from the start of a game frame to its slot
@@ -190,7 +191,11 @@ static void GateFrame(bool fresh)
         fillUntil = std::max(fillUntil, g_rtFillUntil.load());
         bool cross = now < fillUntil;
         InterlockedExchange(&g_gateFull, cross); InterlockedIncrement(&g_gateTicks); if (cross) InterlockedIncrement(&g_gateFilled);
-        int lim = g_gate.Limit(cross, now);
+        // 1.21.5: the reserve is given back in steps. All of it in one frame (extra frame, mid-frame wait with everything it had
+        // postponed) made two frames late, 8.4 ms instead of 6.1, one second after every crossing
+        static double endAt; if (cross) endAt = now;
+        InterlockedExchange(&g_resDeep, cross); InterlockedExchange(&g_resFlush, now < endAt + 0.12);
+        int lim = g_gate.Limit(now < endAt + 0.24, now);
         if (g_gateStarted < g_gateShown) InterlockedExchange(&g_gateStarted, g_gateShown);
         if (g_gateStarted - g_gateShown <= lim) timeouts = 0;
         else {
