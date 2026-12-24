@@ -177,6 +177,7 @@ static void STDMETHODCALLTYPE Hk_Rays(void* c, const void* desc)
 }
 // 1.15.14: render/GPU stalls. With the frame limiter the game thread has slack, so a render-thread or GPU stall
 // does not show as a slow game frame; it shows as a gap between two GPU submissions of the RHI thread.
+#include "gputime.inc"
 static LONGLONG g_lastRhiSubmit;
 static void STDMETHODCALLTYPE Hk_Exec(void* q, UINT n, void* const* l)
 {
@@ -189,6 +190,7 @@ static void STDMETHODCALLTYPE Hk_Exec(void* q, UINT n, void* const* l)
             if (ms >= thr && ms < 1000) PushSpike(g_lastRhiSubmit, t.QuadPart, ms, g_medianMs, 'R');
         }
         g_lastRhiSubmit = t.QuadPart;
+        o_Exec(q, n, l); GtSubmit(q); return;
     }
     o_Exec(q, n, l);
 }
@@ -263,6 +265,7 @@ static void InstallGpuTrace()
     if (q) q->Release();
     dev->Release();
     g_gpuOn = n > 0 && IniInt(L"Profiler", L"GpuCounters", 1);
+    g_gtWant = g_gpuOn && IniInt(L"Profiler", L"TempoGpu", 0);
     Log("gpu: GPU work counters on (%d of 16 D3D12 calls%s)", n, l4 ? "" : ", no ray tracing interface");
 }
 
