@@ -109,12 +109,63 @@ static void CubeParkWork(double until)
 static void* g_cubeCmdVt[1] = { (void*)CubeCmdExec };
 static bool CubeDeferOk(void* cmd) { return g_cubeDefer == 1 && g_cubeTid == GetCurrentThreadId() && g_cubeSize > 0 && cmd; }
 
+// 1.20.9 [Render] TexturaCuboSemEspera: cube textures that arrive with an area (FTextureCubeResource::InitRHI, 0x5FEE520) are
+// filled through the same Lock/Unlock, so every face and mip made the render thread wait for the RHI thread and emptied
+// the reserve of frames right at the crossing. Here each face goes to a CPU buffer and one RHI command writes it, in order,
+// before anything can draw with it. Row length and row count come from the engine's own format table and mip function; if
+// they do not agree with the engine's size of that mip, the original path is used.
+struct CtCmd { void** vt; CtCmd* next; void* tex; UINT face, mip, row, rows; uint8_t* buf; };
+typedef void (*CtInit_t)(void*); static CtInit_t o_CtInit;
+static DWORD g_ctTid; static int g_ctX, g_ctY, g_ctFmt; static CtCmd* g_ctPend; static volatile LONG64 g_ctFaces, g_ctBytes, g_ctFail;
+static void CtExec(CtCmd* c, void* list, void* ctx)
+{
+    void* rhi = *(void**)(g_base + 0x8895E88); void** vt = *(void***)rhi;
+    UINT stride = 0; uint8_t* dst = (uint8_t*)((CubeLock_t)vt[0x2D8 / 8])(rhi, c->tex, c->face, 0, c->mip, 1, &stride, false);
+    if (dst && stride >= c->row) for (UINT y = 0; y < c->rows; ++y) memcpy(dst + (size_t)y * stride, c->buf + (size_t)y * c->row, c->row);
+    else InterlockedIncrement64(&g_ctFail);
+    if (dst) ((CubeUnlock_t)vt[0x2E0 / 8])(rhi, c->tex, c->face, 0, c->mip, false);
+    InterlockedExchangeAdd64(&g_ctBytes, -(LONG64)c->row * c->rows);
+    free(c->buf); free(c);
+}
+static void* g_ctVt[1] = { (void*)CtExec };
+static void* CtLock(void* tex, UINT face, UINT mip, UINT* stride)
+{
+    const uint8_t* pf = g_base + 0x83349C0 + (size_t)g_ctFmt * 0x28;             // GPixelFormats[format]
+    UINT bx = *(const UINT*)(pf + 8), by = *(const UINT*)(pf + 12), bb = *(const UINT*)(pf + 20);
+    if (!bx || !by || !bb || g_ctPend) return nullptr;
+    UINT wh[2] = {};
+    ((void* (*)(void*, UINT, UINT, UINT, UINT))(g_base + 0x553A6A0))(wh, g_ctX, g_ctY, g_ctFmt, mip);
+    UINT row = (wh[0] + bx - 1) / bx * bb, rows = (wh[1] + by - 1) / by;
+    size_t n = ((size_t (*)(UINT, UINT, UINT, UINT))(g_base + 0x553A790))(wh[0], wh[1], g_ctFmt, 0);
+    if (!row || !rows || n != (size_t)row * rows || n > (32u << 20)) return nullptr;
+    CtCmd* c = (CtCmd*)malloc(sizeof(CtCmd)); uint8_t* b = (uint8_t*)malloc(n);
+    if (!c || !b) { free(c); free(b); return nullptr; }
+    c->vt = g_ctVt; c->next = nullptr; c->tex = tex; c->face = face; c->mip = mip; c->row = row; c->rows = rows; c->buf = b;
+    g_ctPend = c; *stride = row; return b;
+}
+static bool CtUnlock(void* cmd, void* tex, UINT face, UINT mip)
+{
+    CtCmd* c = g_ctPend; if (!c || c->tex != tex || c->face != face || c->mip != mip) return false;
+    g_ctPend = nullptr; ++g_ctFaces; InterlockedExchangeAdd64(&g_ctBytes, (LONG64)c->row * c->rows);
+    uint8_t* L = (uint8_t*)cmd; CtCmd*** link = (CtCmd***)(L + 8);
+    **link = c; *link = &c->next; ++*(uint32_t*)(L + 0x14);
+    return true;
+}
+static void Hk_CtInit(void* res)
+{
+    uint8_t* owner = *(uint8_t**)((uint8_t*)res + 0x330); int* pd = owner ? *(int**)(owner + 0xD8) : nullptr;   // UTextureCube, its platform data
+    bool on = g_cuActive && *(g_base + 0x8895E96) && g_ctBytes < (64ll << 20) && pd && pd[0] > 0 && pd[1] > 0 && pd[3] > 0 && pd[3] < 0x60;
+    if (on) { g_ctX = pd[0]; g_ctY = pd[1]; g_ctFmt = pd[3]; g_ctPend = nullptr; g_ctTid = GetCurrentThreadId(); }
+    o_CtInit(res);
+    if (on) { g_ctTid = 0; if (g_ctPend) { free(g_ctPend->buf); free(g_ctPend); g_ctPend = nullptr; } }
+}
 static inline bool CubeCanSkip(void* cmd)
 {
     return g_cubeTid == GetCurrentThreadId() && g_cubeSynced && cmd == g_cubeCmd && *(const uint32_t*)((const uint8_t*)cmd + 0x14) == 0;
 }
 static void* Hk_CubeLockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr, UINT mip, UINT mode, UINT* stride, bool tail)
 {
+    if (g_ctTid && g_ctTid == GetCurrentThreadId() && mode == 1 && !arr && !tail && stride && cmd) if (void* b = CtLock(tex, face, mip, stride)) return b;
     if (CubeDeferOk(cmd) && mode == 1 && !tail && stride && (g_cubeSize >> mip) > 0) {
         for (auto& p : g_cubePend) if (!p.buf) {
             UINT w = (UINT)(g_cubeSize >> mip);
@@ -136,6 +187,7 @@ static void* Hk_CubeLockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr,
 }
 static void Hk_CubeUnlockRT(void* rhi, void* cmd, void* tex, UINT face, UINT arr, UINT mip, bool tail)
 {
+    if (g_ctTid && g_ctTid == GetCurrentThreadId() && !arr && CtUnlock(cmd, tex, face, mip)) return;
     if (g_cubeDefer == 1) for (auto& p : g_cubePend) if (p.buf && p.tex == tex && p.face == face && p.arr == arr && p.mip == mip) {
         CubeCmd* c = (CubeCmd*)malloc(sizeof(CubeCmd));
         if (!c) { CubeBufFree(p.buf, p.w); p.buf = nullptr; return; }
@@ -251,12 +303,18 @@ static void InstallCubeFix()
            && MH_CreateHook(up, (void*)Hk_UploadCap, (void**)&o_UploadCap) == MH_OK
            && MH_EnableHook(lk) == MH_OK && MH_EnableHook(ul) == MH_OK && MH_EnableHook(up) == MH_OK;
     Log("cube: reflection capture upload without repeated RHI flushes %s", ok ? "on" : "FAILED");
+    if (ok && IniInt(L"Render", L"TexturaCuboSemEspera", 0)) {
+        uint8_t* ci = g_base + 0x5FEE520; static const uint8_t pc[] = { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x55, 0x41, 0x54 };
+        bool good = !memcmp(ci, pc, sizeof pc) && MH_CreateHook(ci, (void*)Hk_CtInit, (void**)&o_CtInit) == MH_OK && MH_EnableHook(ci) == MH_OK;
+        Log("cube: cube textures of a new area no longer wait for the RHI thread: %s", good ? "on" : "code differs, off");
+    }
     g_capFixed = IniInt(L"Render", L"ReflexosTamanhoFixo", 1); g_capPerFrame = IniInt(L"Render", L"ReflexosPorQuadro", 4);
     uint8_t* ac = g_base + 0x4E31A60; static const uint8_t pa[] = { 0x48, 0x8B, 0xC4, 0x44, 0x88, 0x48, 0x20, 0x4C, 0x89, 0x40, 0x18 };
     if (memcmp(ac, pa, sizeof pa) || MH_CreateHook(ac, (void*)Hk_AllocCaps, (void**)&o_AllocCaps) != MH_OK || MH_EnableHook(ac) != MH_OK) Log("cube: reflection array hook FAILED");
 }
 static void CubeReport()
 {
+    if (g_ctFaces) Log("cube: %lld faces of cube textures written without waiting (failed %lld)", (LONG64)g_ctFaces, (LONG64)g_ctFail);
     if (!g_cubeUploads) return;
     Log("cube: %lld reflection capture uploads, %.1f ms in all (worst %.1f ms), RHI flushes %lld, skipped %lld, faces queued to the RHI thread %lld (failed %lld): %lld written while frames waited, %lld in order, %.2f ms each",
         g_cubeUploads, g_cubeMs, g_cubeWorstMs, g_cubeFlushes, g_cubeSkipped, g_cubeQueued, g_cubeRhiFail, g_cubeParked, g_cubeInOrder, g_cubeFaceMs);
