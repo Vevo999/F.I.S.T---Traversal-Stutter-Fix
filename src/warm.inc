@@ -185,7 +185,22 @@ static std::wstring UrlMap(void* url)
     return std::wstring(s, wcsnlen(s, n));
 }
 
+// 1.21.9: the time the player spends in the menu is used, so that little or nothing is left for the first loading screen (5.4 s of it
+// in the 1.21.6 test, while the menu had been open for 44 s). Not in its first second, and an item that took long is paid back
+// with frames without any work, so the menu keeps its pace on average.
 static void WarmFrame()   // from the game frame hook
 {
-    if (g_warmOn && g_warmInMenu && GetCurrentThreadId() == g_mainTid) WarmStep(g_warmBudgetMs);
+    static double from, spent, worst; static int frames, owed;
+    if (!g_warmOn || !g_warmInMenu || GetCurrentThreadId() != g_mainTid || !g_warm || g_warmNext >= g_warm->size()) return;
+    double now = NowSec(); if (from == 0) from = now;
+    if (now - from < 1.0) return;
+    if (owed > 0) { --owed; return; }
+    WarmStep(g_warmBudgetMs);
+    double ms = (NowSec() - now) * 1000; spent += ms; worst = std::max(worst, ms); ++frames;
+    if (g_warmBudgetMs > 0) owed = std::min(20, (int)(ms / g_warmBudgetMs) - 1);
+    static double next; bool done = g_warmNext >= g_warm->size();
+    if (done || now >= next) {
+        next = now + 5;
+        Log("warm: in the menu for %.0f s, %u left (%.1f s of work in %d frames, %.0f ms at most in one)", now - from, (unsigned)(g_warm->size() - g_warmNext), spent / 1000, frames, worst);
+    }
 }
