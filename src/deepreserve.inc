@@ -39,6 +39,69 @@ static void Hk_EndViewport(void* list, void* vp, bool present, bool vsync)     /
     }
     o_EndViewport(list, vp, present, vsync);
 }
+// -------------------------------------------------------------- [Colchao] AdiarEsvaziamento (1.20.6)
+// In the middle of EVERY frame, right after visibility, the engine makes the render thread wait until the RHI thread has
+// finished everything ("PostInitViews_FlushDel": the only place that frees released resources). The RHI thread is the one
+// that holds finished frames until their moment on the screen, so no frame could really be prepared ahead of it, and the
+// extra frame above had no effect. While the reserve is wanted that point is passed without waiting, and done in full
+// once every N frames. Nothing is freed without the full wait: releases just happen up to N frames later.
+extern "C" {
+    uint8_t* g_flushRet; uint8_t* g_flushSkip; void* o_WaitDispatch;
+    int FlushPoint(void* list); void Hk_WaitDispatch();
+}
+static int g_flushEvery; static LONG g_flSkipped, g_flDone; static double g_flWait, g_flWaitMax, g_flFree, g_flFreeMax;
+typedef void (*WaitRhi_t)(void*); static WaitRhi_t o_WaitRhi;
+static struct { uint32_t rva; LONG n; } g_waiters[16]; static volatile LONG g_deepNow;
+asm(".text\n.globl Hk_WaitDispatch\nHk_WaitDispatch:\n"
+    "  movq g_flushRet(%rip), %rax\n  cmpq %rax, (%rsp)\n  jne 1f\n"
+    "  pushq %rcx\n  subq $32, %rsp\n  call FlushPoint\n  addq $32, %rsp\n  popq %rcx\n"
+    "  testl %eax, %eax\n  jz 1f\n  movq g_flushSkip(%rip), %rax\n  movq %rax, (%rsp)\n  ret\n"
+    "1: jmp *o_WaitDispatch(%rip)\n");
+int FlushPoint(void* list)                                                       // render thread; 1 = the engine's flush is not needed any more
+{
+    static int run; static double next;
+    double now = NowSec();
+    if (now >= next) {
+        if (next > 0 && g_flSkipped) {
+            char w[256]; int k = 0; w[0] = 0;
+            for (auto& e : g_waiters) if (e.n && k < 200) k += snprintf(w + k, sizeof w - k, " 0x%X x%ld", e.rva, e.n);
+            Log("cushion: mid-frame wait postponed %ld times, done %ld times (waited %.1f ms at most, freeing %.2f ms on average, %.2f at most); other full waits meanwhile:%s",
+                g_flSkipped, g_flDone, g_flWaitMax, g_flDone ? g_flFree / g_flDone : 0.0, g_flFreeMax, k ? w : " none");
+        }
+        g_flSkipped = g_flDone = 0; g_flWait = g_flWaitMax = g_flFree = g_flFreeMax = 0; memset(g_waiters, 0, sizeof g_waiters); next = now + 20;
+    }
+    bool want = g_cuActive && g_gateFull;
+    g_deepNow = want;
+    if (!want && !run) return 0;
+    if (want && ++run < g_flushEvery) { ++g_flSkipped; return 1; }
+    run = 0;
+    ((WaitRhi_t)o_WaitDispatch)(list); o_WaitRhi(list); ((void (*)(void*, bool))(g_base + 0x54FC650))(list, true);
+    double t = NowSec();
+    ((void (*)())(g_base + 0x54E0080))(); ((void (*)(bool))(g_base + 0x54DFA60))(false);
+    double e = NowSec(), a = (t - now) * 1000, b = (e - t) * 1000;
+    ++g_flDone; g_flWait += a; g_flFree += b; if (a > g_flWaitMax) g_flWaitMax = a; if (b > g_flFreeMax) g_flFreeMax = b;
+    return 1;
+}
+static void Hk_WaitRhi(void* list)
+{
+    if (g_deepNow) {
+        uint32_t r = (uint32_t)((uint8_t*)__builtin_return_address(0) - g_base);
+        if (r != 0x54DFAC2) for (auto& e : g_waiters) { if (!e.n) e.rva = r; if (e.rva == r) { ++e.n; break; } }   // 54DFAC2: the wait inside our own full flush
+    }
+    o_WaitRhi(list);
+}
+static void InstallFlushDelay()
+{
+    g_flushEvery = IniInt(L"Colchao", L"AdiarEsvaziamento", 0); if (g_flushEvery < 2 || !g_cuHooked) return; if (g_flushEvery > 64) g_flushEvery = 64;
+    // mov rcx,r12 / call WaitForDispatch / mov rcx,r12 / call WaitForRHIThreadTasks / mov dl,1 / mov rcx,r12 / call WaitForTasks / call FlushResources / xor ecx,ecx / call FlushPendingDeletes
+    static const uint8_t sig[] = { 0x49,0x8B,0xCC,0xE8,0xEF,0xE2,0x9B,0x00,0x49,0x8B,0xCC,0xE8,0xF7,0xE4,0x9B,0x00,0xB2,0x01,0x49,0x8B,0xCC,0xE8,0x3D,0xE9,0x9B,0x00,
+                                   0xE8,0x68,0x23,0x9A,0x00,0x33,0xC9,0xE8,0x41,0x1D,0x9A,0x00,0x8B,0xD3 };
+    if (memcmp(g_base + 0x4B3DCF9, sig, sizeof sig)) { Log("cushion: code differs from the analysed build, mid-frame wait kept"); return; }
+    g_flushRet = g_base + 0x4B3DD01; g_flushSkip = g_base + 0x4B3DD1F;
+    if (MH_CreateHook(g_base + 0x54FC200, (void*)Hk_WaitRhi, (void**)&o_WaitRhi) != MH_OK || MH_EnableHook(g_base + 0x54FC200) != MH_OK) return;
+    if (MH_CreateHook(g_base + 0x54FBFF0, (void*)Hk_WaitDispatch, &o_WaitDispatch) == MH_OK && MH_EnableHook(g_base + 0x54FBFF0) == MH_OK)
+        Log("cushion: mid-frame wait for the RHI thread only once every %d frames while an area loads", g_flushEvery);
+}
 static void InstallDeepReserve()
 {
     g_deep = IniInt(L"Colchao", L"ReservaExtra", 0); if (g_deep <= 0) return; if (g_deep > 2) g_deep = 2;
