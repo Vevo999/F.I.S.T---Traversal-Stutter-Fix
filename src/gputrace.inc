@@ -108,7 +108,6 @@ static void BarReport()
 static void STDMETHODCALLTYPE Hk_DrawI(void* c, UINT v, UINT i, UINT a, UINT b) { BFL(c); GADD(G_DRAW, 1); GADD(G_TRIS, (UINT64)v * i / 3); o_DrawI(c, v, i, a, b); }
 static void STDMETHODCALLTYPE Hk_DrawII(void* c, UINT n, UINT i, UINT a, INT b, UINT d) { BFL(c); GADD(G_DRAW, 1); GADD(G_TRIS, (UINT64)n * i / 3); o_DrawII(c, n, i, a, b, d); }
 static void STDMETHODCALLTYPE Hk_Disp(void* c, UINT x, UINT y, UINT z) { BFL(c); GADD(G_DISPATCH, 1); GADD(G_GROUPS, (UINT64)x * y * z); o_Disp(c, x, y, z); }
-static void STDMETHODCALLTYPE Hk_CopyBuf(void* c, void* d, UINT64 dofs, void* s, UINT64 sofs, UINT64 n) { BarCopy(c, d, s); GADD(G_COPYBUF, 1); GADD(G_COPYBYTES, n); if ((InterlockedIncrement(&g_cbTick) & 15) == 0) SampleCopyCaller((LONG)(n >> 10) + 1); o_CopyBuf(c, d, dofs, s, sofs, n); }
 // who records the texture copies: 1 in 32 calls the caller chain is sampled; spike lines show the top chains
 struct CopyChain { uintptr_t a[6]; LONG n; LONG kb; };        // kb > 0: buffer copies (their size), 0: texture copies
 static CopyChain g_ccTab[24]; static volatile LONG g_ccLock, g_ccTick;
@@ -125,6 +124,7 @@ static void SampleCopyCaller(LONG kb = 0)
     if (hit >= 0) { ++g_ccTab[hit].n; g_ccTab[hit].kb += kb; } else if (free >= 0) { memcpy(g_ccTab[free].a, a, sizeof a); g_ccTab[free].n = 1; g_ccTab[free].kb = kb; }
     InterlockedExchange(&g_ccLock, 0);
 }
+static void STDMETHODCALLTYPE Hk_CopyBuf(void* c, void* d, UINT64 dofs, void* s, UINT64 sofs, UINT64 n) { BarCopy(c, d, s); GADD(G_COPYBUF, 1); GADD(G_COPYBYTES, n); if ((InterlockedIncrement(&g_cbTick) & 15) == 0) SampleCopyCaller((LONG)(n >> 10) + 1); o_CopyBuf(c, d, dofs, s, sofs, n); }
 static void STDMETHODCALLTYPE Hk_CopyTex(void* c, const void* d, UINT x, UINT y, UINT z, const void* s, const void* b)
 { BarCopy(c, d ? *(void* const*)d : nullptr, s ? *(void* const*)s : nullptr); GADD(G_COPYTEX, 1); if ((InterlockedIncrement(&g_ccTick) & 31) == 0) SampleCopyCaller(); o_CopyTex(c, d, x, y, z, s, b); }
 static void CopyCallersReport(bool print)
