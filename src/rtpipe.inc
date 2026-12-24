@@ -60,6 +60,7 @@ static bool RtPending(void* r)                             // handed out while s
 // call, in the first frame with such water on the screen: 11.9 ms in the 1.21.5 test. Its contents are known from the start, so
 // it is asked for here as a non-blocking call as soon as there is ray tracing, exactly as the engine describes it, and marked as
 // used in every frame so that the cache does not drop it. The water then finds it ready.
+static void* RtAsk(void* list, uint8_t* init, uint32_t flags, bool& asked);
 struct RtFixed {
     struct List { void** p; int32_t n, pad; };
     struct Init { RtSig sig; uint8_t compute, pad[7]; void* base; List raygen, miss, hit, callable; uint8_t spare[0x40]; };
@@ -93,7 +94,7 @@ struct RtFixed {
         if (ready) { ready = false; since = 0; }
         Init i{}; i.sig = sig; i.raygen = { &shader[0], 1, 0 }; i.hit = { &shader[1], 1, 0 };
         double now = NowSec(); if (since == 0) since = now;
-        if (!o_GetRtPipeline(list, (uint8_t*)&i, 1)) return;
+        bool asked; if (!RtAsk(list, (uint8_t*)&i, 1, asked)) return;
         ready = true; static int logs;
         if (logs++ < 10) Log("rt: pipeline of the water caustics prepared in advance (%.0f ms in the background)", (now - since) * 1000);
     }
@@ -118,6 +119,48 @@ struct RtFixed {
     }
 };
 static RtFixed g_rtWater;
+
+// [Render] PreparoRtEmSegundoPlano (1.21.7): a new pipeline first compiles every shader that is not known yet, each one as a task.
+// The engine puts those tasks on the high priority threads with the high task priority (0x6FF) even if the pipeline itself is
+// made in the background, i.e. before the visibility and ray tracing tasks of the frame on the same threads. A new area brings
+// ~66 of them, 3 ms each: all these threads were busy for 27 ms and the render thread stood still waiting for its own tasks
+// (the two worst frames of the 1.21.6 test, 23.9 and 24.7 ms). Here they go to the background threads (0x8FF), as the pipeline.
+// The pipeline waits for its shaders on such a background thread, so there must always be one free: never more than RT_MAX
+// pipelines are asked for at the same time, and nothing is changed if the engine has fewer than RT_MAX + 3 of these threads.
+// A blocking request waits on a normal thread and takes none of them.
+static const int RT_MAX = 3;
+struct RtAsked {                                           // pipelines asked for in the background and not finished (render thread only)
+    RtSig sig[RT_MAX]{}; bool used[RT_MAX]{};
+    template<class F> int Update(F pending) { int n = 0; for (int i = 0; i < RT_MAX; ++i) { if (used[i] && !pending(sig[i])) used[i] = false; n += used[i]; } return n; }
+    bool Has(const RtSig& s) const { for (int i = 0; i < RT_MAX; ++i) if (used[i] && !memcmp(&sig[i], &s, sizeof s)) return true; return false; }
+    void Add(const RtSig& s) { if (Has(s)) return; for (int i = 0; i < RT_MAX; ++i) if (!used[i]) { sig[i] = s; used[i] = true; return; } }
+};
+static RtAsked g_rtAsked; static bool g_rtBack; static LONG g_rtTurned;
+static bool RtSigPending(const RtSig& s) { return RtPending(g_findRtPipeline(&s)); }
+static void RtBackground()                                 // first request: the engine's threads exist by now
+{
+    static bool done; if (done) return; done = true;
+    if (!IniInt(L"Render", L"PreparoRtEmSegundoPlano", 0)) return;
+    static const uint8_t code[] = { 0xC7,0x41,0x08,0xFF,0x06,0x00,0x00 };
+    uint8_t* p = g_base + 0x4A8ECC0; uint8_t* graph = *(uint8_t**)(g_base + 0x8703450);
+    int sets = graph ? *(int*)(graph + 0x7C0) : 0, threads = graph ? *(int*)(graph + 0x7C4) : 0;
+    if (memcmp(p, code, sizeof code) || sets != 3 || threads < RT_MAX + 3) { Log("rt: shaders of new pipelines stay on the high priority threads (%d sets of %d threads)", sets, threads); return; }
+    DWORD old; if (!VirtualProtect(p + 4, 1, PAGE_EXECUTE_READWRITE, &old)) return;
+    *(volatile uint8_t*)(p + 4) = 0x08;                    // one byte: a thread in here sees the old or the new number, both are valid
+    VirtualProtect(p + 4, 1, old, &old); FlushInstructionCache(GetCurrentProcess(), p, sizeof code);
+    g_rtBack = true; Log("rt: shaders of new pipelines are compiled on the background threads (%d of them), %d pipelines at a time", threads, RT_MAX);
+}
+// asks for a pipeline without waiting; null = not ready. False in 'asked' = too many at once, ask again in the next frame
+static void* RtAsk(void* list, uint8_t* init, uint32_t flags, bool& asked)
+{
+    const RtSig& s = *(const RtSig*)init; asked = true;
+    if (!g_rtBack || !(flags & 1)) return o_GetRtPipeline(list, init, flags);
+    void* have = g_findRtPipeline(&s);
+    if (!have && g_rtAsked.Update(RtSigPending) >= RT_MAX) { asked = false; ++g_rtTurned; return nullptr; }
+    void* r = o_GetRtPipeline(list, init, flags);
+    if (!have && !r) g_rtAsked.Add(s);
+    return r;
+}
 static void* Hk_GetRtPipeline(void* list, uint8_t* init, uint32_t flags)
 {
     uint8_t* from = (uint8_t*)__builtin_return_address(0);
@@ -128,6 +171,7 @@ static void* Hk_GetRtPipeline(void* list, uint8_t* init, uint32_t flags)
         if (g_cuActive && RtPending(r) && InterlockedIncrement(&waits) <= 40) Log("rt: the frame waits for a pipeline of game+0x%llX", (unsigned long long)(from - g_base));
         return r;
     }
+    RtBackground();
     g_rtWater.Frame(list);
     if (g_rtBypass) {
         void* r = o_GetRtPipeline(list, init, flags);
@@ -145,14 +189,14 @@ static void* Hk_GetRtPipeline(void* list, uint8_t* init, uint32_t flags)
         s->Take(want); return r;
     }
     if (!g_cuActive) {                                     // menus and loading screens: the engine's own way
-        void* r = o_GetRtPipeline(list, init, flags);
+        bool asked; void* r = RtAsk(list, init, flags, asked);
         if (!r) return cur;
         s->Take(want); return r;
     }
     double now = NowSec();
     bool same = want.hit == s->sig.hit;
     if (!same && !s->Settled(want.hit, now)) { g_rtFillUntil = now + 0.1; ++g_rtStat.skipped; return cur; }
-    void* r = o_GetRtPipeline(list, init, 1);
+    bool asked; void* r = RtAsk(list, init, 1, asked);
     bool filling = g_gateFull != 0; if (!filling) full = 0; else if (full == 0) full = now;
     int early = g_cuReady;
     if (!same) {

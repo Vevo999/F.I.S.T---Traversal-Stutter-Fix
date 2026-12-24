@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.21.6"
+#define FIX_VERSION "1.21.7"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -415,6 +415,7 @@ static uint8_t* volatile g_tcAlt; static bool EnsureFlushHook();
 #include "refltest.inc"
 #include "gpuclock.inc"
 #include "engineini.inc"
+#include "popin.inc"
 
 // ---------------------------------------------------------------- CPU
 static int PrioValue(int lvl) { return lvl >= 2 ? THREAD_PRIORITY_HIGHEST : lvl == 1 ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL; }

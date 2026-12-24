@@ -156,6 +156,7 @@ static void GpuFrame(bool spike, double ms, double median);
 static void WarmFrame();
 static void TCapFrame(LONGLONG lastTick, double ms);
 static double g_tcLastMs;
+static void PopinFrame(double ms);
 // 1.15.21 [Carregamento] StreamingAdaptativo: the streaming budget per frame follows the real frame time
 // (s.AsyncLoadingTimeLimit = Parte% of the average frame, between MinMs and MaxMs; actors update = 2/3 of it)
 // and drops to MinMs for 1 s right after a spike, so a slow frame is not followed by more loading work.
@@ -211,7 +212,7 @@ static void Hk_EngineTick(void* loop)
             bool spk = ms >= thr && g_monitor;
             if (spk) { ++g_fspikes; ++g_fspikesTotal; PushSpike(g_lastTick, t.QuadPart, ms, g_medianMs, 'F'); }
             GpuFrame(spk, ms, g_medianMs);
-            AdaptStream(ms);
+            AdaptStream(ms); PopinFrame(ms);
         }
         double now = double(t.QuadPart - g_qpc0.QuadPart) / double(g_qpf.QuadPart);
         if (g_nextFrameSummary == 0) g_nextFrameSummary = now + g_summarySec;
