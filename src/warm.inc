@@ -186,46 +186,72 @@ static std::wstring UrlMap(void* url)
 }
 
 // 1.21.9: the time the player spends in the menu is used, so that little or nothing is left for the first loading screen (5.4 s of it
-// in the 1.21.6 test, while the menu had been open for 44 s). Not in its first second, and an item that took long is paid back
+// in the 1.21.6 test, while the menu had been open for 44 s). Not in its first moments, and an item that took long is paid back
 // with frames without any work, so the menu keeps its pace on average.
 // 1.22.0 [Carregamento] PreAquecerSuaveNoMenu=1: in the 1.21.9 test the menu had ~45 frames of 16-35 ms, because each item was loaded
 // with a blocking call that waits for the disk. In the menu the items are now requested from the loader in groups (the same call as
 // LoadPackageAsync), which works in slices of 2 ms per frame, and only picked up once they are in memory. Only textures, materials,
 // static meshes and built data are in the list; no Blueprint goes through here.
+// 1.22.1: faster. The next group (256) is on its way while the previous one is picked up, and the slice grows to 5 ms while the menu
+// keeps its pace (down to 1.5 ms after a late frame).
+struct WarmPipe {
+    size_t ready = 0, asked = 0, goal = 0;                 // [next, ready) in memory, [ready, asked) on their way, up to goal in this group
+    double from = 0;
+    // what this frame may do: how many more items to request
+    size_t Step(size_t next, size_t size, long loading, double now)
+    {
+        if (ready < next) ready = next;
+        if (asked < ready) asked = ready;
+        if (goal < asked) goal = asked;
+        if (asked > ready && asked == goal && (loading <= 0 || now - from > 3.0)) ready = asked;   // the whole group is in memory
+        if (asked == ready && ready - next <= 256) goal = std::min(size, asked + 256);
+        size_t n = std::min<size_t>(goal - asked, 32); if (n) from = now;
+        asked += n; return n;
+    }
+};
+struct WarmSlice {
+    double cur = 3.0, top = 5.0; int calm = 0, since = 0;
+    bool Step(double ms, double normal)                    // true = changed
+    {
+        double was = cur; ++since;
+        if (ms > normal * 1.35) { top = std::max(1.5, cur - 0.5); cur = std::max(1.5, cur - 1.0); calm = since = 0; }   // that much did not fit
+        else if (++calm >= 10) { calm = 0; cur = std::min(top, cur + 0.5); }
+        if (since >= 240) { since = 0; top = std::min(5.0, top + 0.5); }
+        return cur != was;
+    }
+};
+static double g_warmSliceNow;
 static bool WarmSoft()                                     // false = not possible, the blocking way goes on
 {
-    static int on = -1; static size_t end; static double asked; static int rest;
+    static int on = -1; static WarmPipe pipe; static WarmSlice slice; static void* cLimit;
     if (on < 0) on = IniInt(L"Carregamento", L"PreAquecerSuaveNoMenu", 0);
     if (!on || !o_StaticLoadObject) return false;
     void** vt = g_tcAlt ? *(void***)g_tcAlt : nullptr;     // the loader is found at its first flush
     if (!vt || vt[10] != (void*)(g_base + 0x4605FA0) || vt[4] != (void*)(g_base + 0x460BD40)) { static bool said; if (!said) { said = true; Log("warm: loader not found, the menu keeps the blocking pre-warm"); } return false; }
-    static bool slice; if (!slice && g_cmSlot && *g_cmSlot) {
-        slice = true; if (void* c = FindCVar(*g_cmSlot, L"s.AsyncLoadingTimeLimit")) ((void (*)(void*, const wchar_t*, uint32_t))(*(void***)c)[kVtSet])(c, L"2.00", ECVF_SetByCode);
-        Log("warm: in the menu the items are loaded without blocking, 2 ms per frame");
+    static bool first = true;
+    if (first && g_cmSlot && *g_cmSlot) { first = false; cLimit = FindCVar(*g_cmSlot, L"s.AsyncLoadingTimeLimit"); Log("warm: in the menu the items are loaded without blocking, 1.5 to 5 ms per frame"); }
+    if (slice.Step(g_tcLastMs, g_medianMs) || g_warmSliceNow == 0) {
+        g_warmSliceNow = slice.cur;
+        if (cLimit) { wchar_t b[16]; swprintf(b, 16, L"%.2f", slice.cur); ((void (*)(void*, const wchar_t*, uint32_t))(*(void***)cLimit)[kVtSet])(cLimit, b, ECVF_SetByCode); }
     }
-    if (g_tcLastMs > g_medianMs * 1.8) rest = 3;
-    if (rest > 0) { --rest; return true; }
     double now = NowSec();
-    if (end <= g_warmNext) {
-        typedef int (*LoadPkgFn)(void*, const void*, const void*, const wchar_t*, void*, uint32_t, int32_t, int32_t, const void*);
-        end = std::min(g_warm->size(), g_warmNext + 64); asked = now;
-        for (size_t i = g_warmNext; i < end; ++i) {
-            const std::wstring& path = (*g_warm)[i]; if (!WarmBatchSafe(path)) continue;
-            std::wstring pkg = path.substr(0, path.find(L'.'));
-            struct { const wchar_t* d; int32_t n, m; } fs = { pkg.c_str(), (int32_t)pkg.size() + 1, (int32_t)pkg.size() + 1 };
-            alignas(16) uint8_t del[64] = {};              // empty completion delegate
-            ((LoadPkgFn)vt[4])(g_tcAlt, &fs, nullptr, nullptr, del, 0, -1, 0, nullptr);
-        }
-        return true;
+    size_t at = std::max(pipe.asked, g_warmNext), n = pipe.Step(g_warmNext, g_warm->size(), *(volatile LONG*)(g_tcAlt + 0x2B4), now);
+    typedef int (*LoadPkgFn)(void*, const void*, const void*, const wchar_t*, void*, uint32_t, int32_t, int32_t, const void*);
+    for (size_t i = at; i < at + n; ++i) {
+        const std::wstring& path = (*g_warm)[i]; if (!WarmBatchSafe(path)) continue;
+        std::wstring pkg = path.substr(0, path.find(L'.'));
+        struct { const wchar_t* d; int32_t n, m; } fs = { pkg.c_str(), (int32_t)pkg.size() + 1, (int32_t)pkg.size() + 1 };
+        alignas(16) uint8_t del[64] = {};                  // empty completion delegate
+        ((LoadPkgFn)vt[4])(g_tcAlt, &fs, nullptr, nullptr, del, 0, -1, 0, nullptr);
     }
-    if (*(volatile LONG*)(g_tcAlt + 0x2B4) > 0 && now - asked < 3.0) return true;       // still loading
+    if (g_warmNext >= pipe.ready) return true;
     static void* objCls; if (!objCls) objCls = ((void* (*)())(g_base + 0x47B6860))();
     InterlockedExchange(&g_inSyncLoad, 1);
-    while (g_warmNext < end) {
+    while (g_warmNext < pipe.ready) {                      // already in memory: only found and kept
         void* obj = o_StaticLoadObject(objCls, nullptr, (*g_warm)[g_warmNext].c_str(), nullptr, 0x2010, nullptr, true, nullptr);
         WarmKeep(obj, (*g_warm)[g_warmNext]); ++g_warmNext;
         if ((g_warmNext & 127) == 0 && !WarmMemOk()) { g_warmMemStop = true; g_warmNext = g_warm->size(); break; }
-        if ((NowSec() - now) * 1000 > 1.0) break;
+        if ((NowSec() - now) * 1000 > 0.7) break;
     }
     InterlockedExchange(&g_inSyncLoad, 0);
     return true;
@@ -235,7 +261,7 @@ static void WarmFrame()   // from the game frame hook
     static double from, spent, worst; static int frames, owed;
     if (!g_warmOn || !g_warmInMenu || GetCurrentThreadId() != g_mainTid || !g_warm || g_warmNext >= g_warm->size()) return;
     double now = NowSec(); if (from == 0) from = now;
-    if (now - from < 1.0) return;
+    if (now - from < 0.3) return;
     if (owed > 0) { --owed; return; }
     bool soft = WarmSoft(); if (!soft) WarmStep(g_warmBudgetMs);
     double ms = (NowSec() - now) * 1000; spent += ms; worst = std::max(worst, ms); ++frames;
