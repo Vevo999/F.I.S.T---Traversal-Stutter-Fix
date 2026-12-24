@@ -14,8 +14,14 @@ static DWORD WINAPI GtThread(LPVOID)
     LONG64 tail = 0; LONGLONG lastDone = 0; LONG frame = -1; double busy = 0, big = 0, med = 0; LONG c[4] = {}; int bigBlas = 0;
     double sum = 0, worst = 0; int frames = 0, slow = 0, logs = 0; double next = NowSec() + 60;
     double blasMs = 0; LONG64 blasN = 0;
+    // one frame in 64 is followed without sleeping, so its GPU time is exact; the others carry up to 0.5 ms of delay
+    // for each submission and only serve to find the long ones
+    double exSum = 0; int exN = 0; bool exWhole = false;
     for (;;) {
-        LARGE_INTEGER due; due.QuadPart = -5000; SetWaitableTimer(tm, &due, 0, nullptr, nullptr, FALSE); WaitForSingleObject(tm, 5);
+        LONG64 hd = g_gtHead; LONG cur = hd ? g_gtRing[(hd - 1) & 1023].frame : 0;
+        LARGE_INTEGER nw; QueryPerformanceCounter(&nw);
+        if (g_cuActive && hd && (cur & 63) < 3 && double(nw.QuadPart - g_gtRing[(hd - 1) & 1023].cpu) * f < 30) { if ((cur & 63) == 0) exWhole = true; YieldProcessor(); }
+        else { exWhole = false; LARGE_INTEGER due; due.QuadPart = -5000; SetWaitableTimer(tm, &due, 0, nullptr, nullptr, FALSE); WaitForSingleObject(tm, 5); }
         UINT64 done = g_gtFence->GetCompletedValue();
         if (done == ~0ull) return 0;                                 // device lost
         LARGE_INTEGER t; QueryPerformanceCounter(&t);
@@ -32,6 +38,7 @@ static DWORD WINAPI GtThread(LPVOID)
             if (s.frame != frame) {
                 if (frame >= 0 && g_cuActive) {
                     ++frames; sum += busy; if (busy > worst) worst = busy;
+                    if ((frame & 63) == 1 && exWhole && busy < 9) { exSum += busy; ++exN; }
                     med = med ? med + (busy > med ? 0.02 : -0.02) : busy;
                     if (busy > 9 && busy > med * 1.7) {
                         ++slow;
@@ -48,6 +55,8 @@ static DWORD WINAPI GtThread(LPVOID)
         if (NowSec() >= next) {
             next = NowSec() + 60;
             if (frames) Log("gpu time: last minute %d frames, GPU busy %.2f ms per frame on average, worst %.1f, %d slow; frames with 20+ BLAS builds: %lld builds cost %.1f ms more than usual in all", frames, sum / frames, worst, slow, (long long)blasN, blasMs);
+            if (exN) Log("gpu time: exact GPU time of %d ordinary frames %.2f ms on average; BLAS builds so far: %ld fast, %ld normal", exN, exSum / exN, (long)g_blasFast, (long)g_blasSlow);
+            exSum = 0; exN = 0;
             frames = slow = 0; sum = worst = blasMs = 0; blasN = 0;
         }
     }
