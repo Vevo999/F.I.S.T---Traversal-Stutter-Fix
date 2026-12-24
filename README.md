@@ -1,13 +1,13 @@
-<p align="center"><img src="FISTStutterFix_capa_github.png" alt="FISTStutterFix" width="100%"></p>
+<p align="center"><img src="FISTStutterFix_capa_github.jpg" alt="FISTStutterFix" width="100%"></p>
 
-# FISTStutterFix 1.15.28
+# FISTStutterFix
 
 **F.I.S.T.: Forged In Shadow Torch (Steam, Unreal Engine 4.26) · Windows + Linux / Steam Deck**
 
 ## ⬇️ Download
 
-- **[Download FISTStutterFix 1.15.28: DX12 without RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip)** (recommended) · *DX12 sem RT (recomendado)*
-- **[Download FISTStutterFix 1.15.28: DX12 with optimized RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip)** · *DX12 com RT otimizado*
+- **[Download: No Ray Tracing (1.19.0)](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip)** · up to 200 fps, the smoothest · *Sem Ray Tracing, até 200 fps, a mais lisa*
+- **[Download: Full Ray Tracing (1.21.3)](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip)** · up to 165 fps, the game's complete ray tracing · *Ray Tracing completo, até 165 fps*
 
 Click to download the zip, then follow the installation steps: [Windows](#installation-windows) · [Linux / Steam Deck](#installation-linux--steam-deck)
 <br>*Clique para baixar o zip e siga a instalação: [Windows](#instalação-windows) · [Linux / Steam Deck](#instalação-linux--steam-deck)*
@@ -20,57 +20,55 @@ Click to download the zip, then follow the installation steps: [Windows](#instal
 
 ### What it is
 
-FISTStutterFix is a mod (`.asi` file) that reduces stutter in F.I.S.T.: the *traversal stutters* when you enter a new area, loading hitches and frametime spikes. **The image does not change.** It only changes how the game loads, cleans up memory and delivers frames. The only exceptions are three optional visual choices, explained below.
+FISTStutterFix is a mod (`.asi` file) that reduces and hides stutter in F.I.S.T.: the *traversal stutters* when you enter a new area, loading hitches and frametime spikes. It changes how the game loads, cleans up memory and delivers frames, not the art or the graphics quality. The few visual choices are optional and listed below.
 
 It comes in **two packages**, both DX12, for **Windows** and **Linux / Steam Deck** (Proton):
 
 | Package | What it is | Pick it if |
 |---|---|---|
-| **`FISTStutterFix-1.15.28-DX12-SemRT.zip`** (DX12 without RT) | Ray Tracing off. The image is the game's normal non-RT image | You want the smoothest frametime and the most fps. **Recommended** |
-| **`FISTStutterFix-1.15.28-DX12-RTLeve.zip`** (DX12 with optimized RT) | Ray Tracing **only in reflections** (water, glass, polished metal), in a lighter mode: half resolution, 1 sample, no shadows inside reflections, hybrid with screen-space reflections. RT shadows, AO, GI, sky light and translucency stay off | You want better water reflections and accept fewer fps. **Turn Ray Tracing on in the game's graphics menu** or nothing changes |
+| **`FISTStutterFix-1.19.0-DX12-SemRT.zip`** (No Ray Tracing) | Ray Tracing off. Up to 200 fps | You want the smoothest frametime and the most fps |
+| **`FISTStutterFix-1.21.3-DX12-FullRT.zip`** (Full Ray Tracing) | The game's complete ray tracing (reflections, shadows, ambient occlusion and lighting, as set in the game menu). Up to 165 fps | You have a powerful RT card and want the full image. **Turn Ray Tracing on in the game's graphics menu** |
 
-Measured on an RTX 5090 at 4K (gameplay, frame times on screen):
+The two packages have different version numbers because each one ships the exact build that was tested in that mode.
 
-| | DX12 without RT | DX12 with optimized RT |
+Measured on an RTX 5090 at 4K, frame times on screen, without the first second after loading:
+
+| | No Ray Tracing (1.19.0) | Full Ray Tracing (1.21.3) |
 |---|---|---|
-| Steady fps | ~190 | ~110 |
-| Median | 5.2 ms | 9.0 ms |
-| 99.9% of frames under | 8.3 ms | 15.4 ms |
-| Frames above 20 ms per minute | ~3 | ~4 |
-| Frametime std. deviation | 0.49 ms | 0.74 ms |
+| Steady fps | 200 | 165 |
+| Median | 5.0 ms | 6.05 ms |
+| Frames above 10 ms | 13 in ~5 min | 6 in ~4.5 min |
+| Worst frame | 25.4 ms | 13.3 ms |
 
-Optimized RT costs about 4 ms per frame on that card. On weaker GPUs the difference is bigger.
+The heaviest area of the game did not load during the Full Ray Tracing test above. In the previous build (1.21.2) that area gave one 28.9 ms frame. Results on other cards will differ.
 
 ### Recommendations
 
 | Setting | Recommended | Why |
 |---|---|---|
 | **API** | **DX12** (the fix forces it) | DX12 has the most stable frametime. See the table below |
-| **Ray Tracing** | **Off** in the SemRT package (the fix turns it off). In the RTLeve package: **on in the game menu**, the fix keeps only light RT reflections | Full RT had ~3x more spikes, 17-42 ms, when entering new areas. Optimized RT keeps only the reflections |
+| **Ray Tracing** | **Off** in the No Ray Tracing package (the fix turns it off). **On in the game menu** in the Full Ray Tracing package | Each package is tuned for its mode |
 | **Frame Generation (DLSS-G)** | **Off** | The limiter counts game frames, and FG would double the number on screen, leaving the VRR range. All tests were done without FG |
-| **VRR (G-Sync / FreeSync)** | **On** in your GPU control panel | The fix caps fps at 95% of the monitor's refresh rate to always stay inside VRR |
+| **VRR (G-Sync / FreeSync)** | **On** in your GPU control panel | The fix never goes above 95% of the monitor's refresh rate, so it always stays inside VRR |
 | **Other limiters** | **Off** (RTSS, Special K, driver limit) | So they don't fight the fix's limiter |
 | **In-game V-Sync** | Off | With VRR the fix's limiter already keeps the pace |
 | **[SCSKiller](https://github.com/BlueHeisenberg/SCSKiller)** (separate, optional mod) | **Install it too** | Precompiles DX12 shaders and keeps them in a cache, removing shader compilation stutter. It works alongside this fix (it uses `d3d12.dll`, this fix uses `dsound.dll`). Get it from the author's page; it is not included in this package |
 
-**Frame limit (`[Ritmo] LimiteHz` in the ini):**
+**Frame limit (`[Colchao] FpsMaximo` in the ini):** the default is `200` without ray tracing and `165` with full ray tracing. The fix uses that number or 95% of the monitor's refresh rate, whichever is lower:
 
-| Value | Result |
-|---|---|
-| `0` (default) | Free up to 95% of the monitor's refresh rate, at most 200 fps (the game's max). E.g. 240 Hz → 200 fps |
-| `144` | 136 fps (5% under 144, inside VRR) |
-| `165` | 156 fps |
-| any other number | 95% of that value, never above 95% of the monitor's refresh rate |
+| Monitor | No Ray Tracing | Full Ray Tracing |
+|---|---|---|
+| 240 Hz | 200 fps | 165 fps |
+| 165 Hz | 156 fps | 156 fps |
+| 144 Hz | 136 fps | 136 fps |
 
-If your PC can't hold the limit in an area, the **adaptive limit** steps down 5% and stays steady until the next map instead of bouncing.
+For a lower limit, change **both** `FpsMaximo` and `FpsTravessia` in the `[Colchao]` section to the same number. If your PC can't hold the limit in an area, the fps steps down gradually and climbs back when there is room.
 
-**Why there is no full Ray Tracing or DX11 version:**
-- **Full Ray Tracing:** it was tested extensively and had many stutter spikes, about 3 times more than DX12 without RT, almost all when entering new areas (17-42 ms). They come from the game's own ray tracing, which builds RT structures, copies thousands of textures and waits on the GPU. Those spikes can't be removed without changing the image.
-- **DX11:** it got the same tweaks, but in testing it had about 50 spikes per minute (up to 129 ms). Most of them come from the graphics driver: on DX11 it compiles shaders the moment they show up and waits on the GPU every frame with DLSS. That is out of the fix's reach.
+**Why there is no DX11 version:** it got the same tweaks, but in testing it had about 50 spikes per minute (up to 129 ms). Most of them come from the graphics driver, out of the fix's reach.
 
 ### Installation (Windows)
 
-1. Download **one** of the packages and extract the zip: [DX12 without RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recommended) or [DX12 with optimized RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+1. Download **one** of the packages and extract the zip: [No Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) or [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
 2. Open the game folder: in Steam, right-click F.I.S.T. > **Manage** > **Browse local files**.
 3. Copy the `ZingangGame` folder of **one** of the packages into the game folder and accept replacing the files. To switch packages later, just copy the other one over it.
 4. The files end up in `ZingangGame\Binaries\Win64\`:
@@ -84,16 +82,28 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 
 ### Installation (Linux / Steam Deck)
 
-1. Download **one** of the packages and extract the zip: [DX12 without RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recommended) or [DX12 with optimized RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+1. Download **one** of the packages and extract the zip: [No Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) or [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
 2. In Steam, right-click F.I.S.T. > **Manage** > **Browse local files** and copy the package's `ZingangGame` folder there, like on Windows. Usual path: `~/.steam/steam/steamapps/common/FISTGame/` (Flatpak Steam: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
 3. In **Properties** > **General** > **Launch options**, add:
    `WINEDLLOVERRIDES="dsound=n,b" %command%`
    This makes Proton use the package's `dsound.dll`, which loads the fix.
 4. Use regular Proton (Experimental or 9/10). The game runs in DX12 through VKD3D-Proton.
-5. **Steam Deck:** in Game Mode the fix's limit follows the screen's refresh rate (90 Hz OLED → 85 fps, 60 Hz LCD → 57 fps). If you'd rather use the Deck's own limiter, set `FpsFixo=0` in the ini.
+5. **Steam Deck:** in Game Mode the fix's limit follows the screen's refresh rate (90 Hz OLED → 85 fps, 60 Hz LCD → 57 fps). If you'd rather use the Deck's own limiter, set `FpsFixo=0` in `[Ritmo]` and `Ativar=0` in `[Colchao]`. Use the No Ray Tracing package.
 6. **Lutris / Heroic:** add the environment variable `WINEDLLOVERRIDES` with the value `dsound=n,b` in the game's settings.
 
+These two builds were tested on Windows only. If something goes wrong on Linux, set `Ativar=0` in `[Colchao]` first.
+
 ### What the fix does
+
+**Hiding stutter (new)**
+- **Frame reserve:** while a new area loads, the game works a little ahead and finished frames go to the screen at a fixed interval. When loading stalls the game for a few ms, the screen uses the frames already finished, so the stall is smaller or not visible at all. The reserve exists only while an area loads, so there is no extra control delay the rest of the time.
+- **Reflections of a new area arrive over several frames** (up to ~0.1 s), and the game's reflection list is created once instead of being rebuilt at every area.
+- **Virtual textures the game has to wait for** are read from disk ahead of the rest (both packages).
+
+**Full Ray Tracing package only**
+- **Ray tracing pieces of a new area are spread over frames.** The game used to finish ~200 of them in a single frame, keeping the GPU busy for ~30 ms.
+- **New materials no longer stop the game:** the ray tracing keeps using the previous set until the new one is ready, then switches behind the frame reserve. A new material can show up in ray tracing up to 0.25 s later.
+- **The enemies' path map** was built twice in the same frame on each new area. Now it is built once.
 
 **Loading**
 - **Async loading thread** (`-AsyncLoadingThread`): packages are read and built off the game thread. This removed the 100-500 ms hitches when loading areas.
@@ -108,9 +118,9 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 - Cleanup every 15 min instead of 2. For safety it becomes frequent again if free RAM drops below 8 GB.
 
 **Frame pacing**
-- **Precision limiter** on par with RTSS and Special K: high-resolution timer plus a short spin, 0.1 µs average error. A late frame doesn't cause a "rush" in the following ones.
-- **Automatic limit** at 95% of the monitor's refresh rate, recalculated every map, at most 200 fps.
-- **Adaptive limit** that only steps down, so the line stays steady.
+- **Precise pacing:** each frame goes to the screen at a fixed interval. A late frame doesn't cause a "rush" in the following ones.
+- **Automatic limit** at 95% of the monitor's refresh rate, with a ceiling of 200 fps (165 with full ray tracing).
+- **Adaptive fps** that steps down when an area is too heavy and climbs back later.
 - Windows timer at 0.5 ms and precise `Sleep` for the game's waits.
 
 **Other**
@@ -121,47 +131,34 @@ If your PC can't hold the limit in an area, the **adaptive limit** steps down 5%
 - **AI navigation off the game thread:** the engine gathers the geometry for the enemies' navigation mesh asynchronously (`bDoFullyAsyncNavDataGathering`, written to the game's user Engine.ini). The navigation spike on area transitions dropped from ~33 ms to ~18 ms.
 - Animations updated in parallel, memory cleanup split into smaller tasks across the cores, a larger .pak read cache, and the game doesn't idle when it loses focus.
 - D3D12 and streaming tweaks that don't change the image, like larger memory pools, async release and occlusion without HZB.
-- Ray Tracing off, and the RT water caustics off (without RT it isn't visible and only cost time).
+- No Ray Tracing package: Ray Tracing off, and the RT water caustics off (without RT it isn't visible and only cost time).
 - Forces DX12, even with `-dx11` in the launch options.
 
-**Visual choices (optional, in the ini):** `r.MotionBlur.Max=0` (no motion blur), `r.SceneColorFringeQuality=0` (no chromatic aberration) and `r.MaxAnisotropy=16` (16x anisotropic filtering). Delete those lines in the ini if you prefer the game's defaults.
+**Visual choices (optional, in the ini):** `r.MotionBlur.Max=0` (no motion blur), `r.SceneColorFringeQuality=0` (no chromatic aberration) `r.MaxAnisotropy=16` (16x anisotropic filtering) and `[Visual] ReflexoMelhor=1` (sharper screen-space reflections). Set `ReflexoMelhor=0` or delete the other lines in the ini if you prefer the game's defaults.
 
 ### Main ini options
 
 | Section / key | Default | What it does |
 |---|---|---|
-| `[Ritmo] LimiteHz` | `0` | `144` / `165` / ... = limit 5% under that value (see Recommendations) |
-| `[Ritmo] FpsFixo` | `auto` | `auto` = PorcentoHz% of the monitor's refresh rate. A number = fixed limit. `0` = no limit |
-| `[Ritmo] PorcentoHz` | `95` | Percentage of the refresh rate used as the ceiling |
-| `[Ritmo] FpsMaximo` | `200` | Ceiling of the free mode (the game doesn't go above 200) |
-| `[Ritmo] Adaptativo` | `1` | Steady limit that only steps down when the PC can't keep up |
+| `[Colchao] Ativar` | `1` | Frame reserve on or off (`0` = off; then the `[Ritmo]` limiter is used) |
+| `[Colchao] FpsMaximo` / `FpsTravessia` | `200` (No RT) / `165` (Full RT) | Fps ceiling, normal and while an area loads. Keep both equal |
+| `[Colchao] FpsMinimo` | `60` | The adaptive fps never goes below this |
+| `[Colchao] ReservaSoNaTravessia` | `1` | Reserve only while an area loads (`0` = always: hides more, with more control delay) |
+| `[Render] PecasPorQuadro` | `6` (Full RT) | Ray tracing pieces finished per frame (`0` = like the game) |
+| `[Render] TrocaRtNaReserva` | `250` (Full RT) | Longest wait, in ms, before new materials enter the ray tracing (`0` = like the game) |
 | `[Carregamento] PreAquecer` | `1` | Turns the pre-warm on or off |
 | `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Pre-warm time before the menu |
 | `[Carregamento] ColetaDeLixoNoLoading` | `1` | Runs the memory cleanup behind the loading screen |
 | `[Carregamento] PreAquecerSoDados` | `1` | Pre-warm only textures, materials, static meshes and lighting data (`0` = whole list, not recommended: it caused crashes) |
-| `[Visual] ReflexoMelhor` | `0` (SemRT) / `1` (RTLeve) | Sharper screen-space reflections (SSR quality 4, full resolution). Costs ~0.3-0.8 ms |
+| `[Visual] ReflexoMelhor` | `1` | Sharper screen-space reflections (SSR quality 4, full resolution). Costs ~0.3-0.8 ms |
 | `[Carregamento] StreamingAdaptativo` | `1` | Loading time per frame follows the frame time (`0` = fixed) |
 | `[Motor] NavegacaoAssincrona` | `1` | AI navigation data gathered off the game thread (`0` = like the game, removes the Engine.ini line) |
 | `[Render] CubemapSemEspera` | `1` | Reflection captures uploaded with a single wait (`0` = like the game) |
 | `[Render] AgruparBarreiras` | `1` | Groups the barriers of texture copy bursts (`0` = like the game) |
 
-### Frametime: DX12 without RT vs DX11 (ms)
-
-| Measure | DX12 without RT (this version) | DX11 (dropped) |
-|---|---|---|
-| Median (free fps) | 5.05 ms | 5.0-6.4 ms (limiter dropped from 200 to 150 fps) |
-| 99% of frames under | 5.85 ms | ~15 ms (estimated) |
-| 99.9% of frames under | 6.0-8.5 ms | ~25-45 ms (estimated) |
-| Spikes above 20 ms in game | ~1 per minute, only on area transitions | ~50 per minute at the start of a level (up to 129 ms) |
-
-Measured on an RTX 5090 at 4K. DX11 was measured in a short session (25 s of gameplay).
-
 ### What can still stutter
 
-A few short spikes (about 18-25 ms) can still show up on some area transitions. They come from the game itself, and removing them would change the image or how the game behaves:
-1. The last remaining wait when a new area's reflection captures are uploaded.
-2. The AI building navigation for the new area (now about 18 ms, was ~33 ms).
-3. Some of the game's own gameplay code and the first frames after a loading screen.
+A few short spikes can still show up, mostly when entering a very heavy area for the first time, when a scripted scene starts, or in the first second after a loading screen. They come from the game itself. If the game closes or freezes with this version, set `Ativar=0` in `[Colchao]` and open an issue with `FISTStutterFix.log`.
 
 ### Credits and licenses
 
@@ -175,57 +172,55 @@ A few short spikes (about 18-25 ms) can still show up on some area transitions. 
 
 ### O que é
 
-O FISTStutterFix é um mod (arquivo `.asi`) que reduz os engasgos do F.I.S.T.: os *traversal stutters* ao entrar numa área nova, os travamentos de carregamento e os picos de frametime. **A imagem não muda.** Ele só mexe em como o jogo carrega, limpa a memória e entrega os quadros. As únicas exceções são três escolhas visuais opcionais, explicadas abaixo.
+O FISTStutterFix é um mod (arquivo `.asi`) que reduz e esconde os engasgos do F.I.S.T.: os *traversal stutters* ao entrar numa área nova, os travamentos de carregamento e os picos de frametime. Ele mexe em como o jogo carrega, limpa a memória e entrega os quadros, não na arte nem na qualidade gráfica. As poucas escolhas visuais são opcionais e estão listadas abaixo.
 
 Ele vem em **dois pacotes**, os dois em DX12, para **Windows** e **Linux / Steam Deck** (Proton):
 
 | Pacote | O que é | Escolha se |
 |---|---|---|
-| **`FISTStutterFix-1.15.28-DX12-SemRT.zip`** (DX12 sem RT) | Ray Tracing desligado. A imagem é a normal do jogo sem RT | Você quer o frametime mais liso e o máximo de fps. **Recomendado** |
-| **`FISTStutterFix-1.15.28-DX12-RTLeve.zip`** (DX12 com RT otimizado) | Ray Tracing **só nos reflexos** (água, vidro, metal polido), num modo mais leve: meia resolução, 1 amostra, sem sombra dentro do reflexo, híbrido com os reflexos de tela. Sombras, oclusão, iluminação global, luz do céu e translucidez por RT ficam desligadas | Você quer reflexos melhores na água e aceita menos fps. **Ligue o Ray Tracing no menu de gráficos do jogo**, senão nada muda |
+| **`FISTStutterFix-1.19.0-DX12-SemRT.zip`** (Sem Ray Tracing) | Ray Tracing desligado. Até 200 fps | Você quer o frametime mais liso e o máximo de fps |
+| **`FISTStutterFix-1.21.3-DX12-FullRT.zip`** (Full Ray Tracing) | O ray tracing completo do jogo (reflexos, sombras, oclusão e iluminação, como estiver no menu). Até 165 fps | Você tem uma placa forte em RT e quer a imagem completa. **Ligue o Ray Tracing no menu de gráficos do jogo** |
 
-Medido numa RTX 5090 em 4K (gameplay, tempo dos quadros na tela):
+Os dois pacotes têm números de versão diferentes porque cada um leva exatamente a versão que foi testada naquele modo.
 
-| | DX12 sem RT | DX12 com RT otimizado |
+Medido numa RTX 5090 em 4K, tempo dos quadros na tela, sem contar o primeiro segundo depois do loading:
+
+| | Sem Ray Tracing (1.19.0) | Full Ray Tracing (1.21.3) |
 |---|---|---|
-| Fps estável | ~190 | ~110 |
-| Mediana | 5,2 ms | 9,0 ms |
-| 99,9% dos quadros abaixo de | 8,3 ms | 15,4 ms |
-| Quadros acima de 20 ms por minuto | ~3 | ~4 |
-| Desvio padrão do frametime | 0,49 ms | 0,74 ms |
+| Fps estável | 200 | 165 |
+| Mediana | 5,0 ms | 6,05 ms |
+| Quadros acima de 10 ms | 13 em ~5 min | 6 em ~4,5 min |
+| Pior quadro | 25,4 ms | 13,3 ms |
 
-O RT otimizado custa uns 4 ms por quadro nessa placa. Em placas mais fracas a diferença é maior.
+A área mais pesada do jogo não carregou durante esse teste do Full Ray Tracing. Na versão anterior (1.21.2), ela deu um quadro de 28,9 ms. Em outras placas o resultado vai ser diferente.
 
 ### Recomendações
 
 | Ajuste | Recomendado | Por quê |
 |---|---|---|
 | **API** | **DX12** (o fix já força) | O DX12 tem o frametime mais estável. Veja a tabela abaixo |
-| **Ray Tracing** | **Desligado** no pacote SemRT (o fix já desliga). No pacote RTLeve: **ligado no menu do jogo**, o fix deixa só os reflexos leves com RT | O RT completo teve ~3x mais picos, de 17 a 42 ms, ao entrar em áreas novas. O RT otimizado fica só nos reflexos |
+| **Ray Tracing** | **Desligado** no pacote Sem Ray Tracing (o fix já desliga). **Ligado no menu do jogo** no pacote Full Ray Tracing | Cada pacote é ajustado para o seu modo |
 | **Frame Generation (DLSS-G)** | **Desligado** | O limitador conta os quadros do jogo, e o FG dobraria o número na tela, saindo da faixa do VRR. Todos os testes foram feitos sem FG |
-| **VRR (G-Sync / FreeSync)** | **Ligado** no painel da placa de vídeo | O fix limita o fps a 95% da taxa do monitor para ficar sempre dentro do VRR |
+| **VRR (G-Sync / FreeSync)** | **Ligado** no painel da placa de vídeo | O fix nunca passa de 95% da taxa do monitor, então fica sempre dentro do VRR |
 | **Outros limitadores** | **Desligados** (RTSS, Special K, limite do driver) | Para não brigarem com o limitador do fix |
 | **V-Sync do jogo** | Desligado | Com VRR o limitador do fix já segura o ritmo |
 | **[SCSKiller](https://github.com/BlueHeisenberg/SCSKiller)** (mod separado, opcional) | **Instalar junto** | Pré-compila os shaders do DX12 e guarda num cache, tirando os engasgos de compilação de shader. Funciona junto com este fix (ele usa `d3d12.dll`, e este fix usa `dsound.dll`). Baixe na página do autor; ele não vem neste pacote |
 
-**Limite de fps (`[Ritmo] LimiteHz` no ini):**
+**Limite de fps (`[Colchao] FpsMaximo` no ini):** o padrão é `200` sem ray tracing e `165` com ray tracing completo. O fix usa esse número ou 95% da taxa do monitor, o que for menor:
 
-| Valor | Resultado |
-|---|---|
-| `0` (padrão) | Livre até 95% da taxa do monitor, no máximo 200 fps (o máximo do jogo). Ex.: 240 Hz → 200 fps |
-| `144` | 136 fps (5% abaixo de 144, dentro do VRR) |
-| `165` | 156 fps |
-| outro número | 95% desse valor, sem passar de 95% da taxa do monitor |
+| Monitor | Sem Ray Tracing | Full Ray Tracing |
+|---|---|---|
+| 240 Hz | 200 fps | 165 fps |
+| 165 Hz | 156 fps | 156 fps |
+| 144 Hz | 136 fps | 136 fps |
 
-Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica estável até o próximo mapa, em vez de oscilar.
+Para um limite menor, troque **os dois**, `FpsMaximo` e `FpsTravessia`, na seção `[Colchao]`, pelo mesmo número. Se o PC não segura o limite numa área, o fps desce aos poucos e volta a subir quando sobra folga.
 
-**Por que não tem versão com Ray Tracing completo nem DX11:**
-- **Ray Tracing completo:** foi testado a fundo e teve muitos picos de engasgo, cerca de 3 vezes mais que o DX12 sem RT, quase todos ao entrar em áreas novas (17 a 42 ms). Eles vêm do próprio ray tracing do jogo, que constrói as estruturas de RT, copia milhares de texturas e espera a placa de vídeo. Não dá para tirar esses picos sem mudar a imagem.
-- **DX11:** recebeu os mesmos ajustes, mas no teste deu cerca de 50 picos por minuto (até 129 ms). A maior parte vem do driver de vídeo: no DX11 ele compila shaders na hora em que aparecem e espera a placa de vídeo a cada quadro com o DLSS. Isso fica fora do alcance do fix.
+**Por que não tem versão DX11:** ela recebeu os mesmos ajustes, mas no teste deu cerca de 50 picos por minuto (até 129 ms). A maior parte vem do driver de vídeo, fora do alcance do fix.
 
 ### Instalação (Windows)
 
-1. Baixe **um** dos pacotes e extraia o zip: [DX12 sem RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recomendado) ou [DX12 com RT otimizado](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+1. Baixe **um** dos pacotes e extraia o zip: [Sem Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) ou [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
 2. Abra a pasta do jogo: na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais**.
 3. Copie a pasta `ZingangGame` de **um** dos pacotes para dentro da pasta do jogo e aceite substituir os arquivos. Para trocar de pacote depois, é só copiar o outro por cima.
 4. Os arquivos vão parar em `ZingangGame\Binaries\Win64\`:
@@ -239,16 +234,28 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 
 ### Instalação (Linux / Steam Deck)
 
-1. Baixe **um** dos pacotes e extraia o zip: [DX12 sem RT](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-SemRT.zip) (recomendado) ou [DX12 com RT otimizado](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.15.28-DX12-RTLeve.zip).
+1. Baixe **um** dos pacotes e extraia o zip: [Sem Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) ou [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
 2. Na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais** e copie a pasta `ZingangGame` do pacote para lá, como no Windows. Caminho comum: `~/.steam/steam/steamapps/common/FISTGame/` (Steam em Flatpak: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
 3. Em **Propriedades** > **Geral** > **Opções de inicialização**, coloque:
    `WINEDLLOVERRIDES="dsound=n,b" %command%`
    Isso faz o Proton usar o `dsound.dll` do pacote, que carrega o fix.
 4. Use o Proton normal (Experimental ou 9/10). O jogo roda em DX12 pelo VKD3D-Proton.
-5. **Steam Deck:** no Modo Jogo, o limite do fix segue a taxa da tela (90 Hz no OLED → 85 fps, 60 Hz no LCD → 57 fps). Se preferir usar o limitador do próprio Deck, coloque `FpsFixo=0` no ini.
+5. **Steam Deck:** no Modo Jogo, o limite do fix segue a taxa da tela (90 Hz no OLED → 85 fps, 60 Hz no LCD → 57 fps). Se preferir usar o limitador do próprio Deck, coloque `FpsFixo=0` em `[Ritmo]` e `Ativar=0` em `[Colchao]`. Use o pacote Sem Ray Tracing.
 6. **Lutris / Heroic:** crie a variável de ambiente `WINEDLLOVERRIDES` com o valor `dsound=n,b` nas configurações do jogo.
 
+Estas duas versões só foram testadas no Windows. Se algo der errado no Linux, comece colocando `Ativar=0` em `[Colchao]`.
+
 ### O que o fix faz
+
+**Esconder os engasgos (novo)**
+- **Reserva de quadros:** enquanto uma área nova carrega, o jogo trabalha um pouco adiantado e os quadros prontos vão para a tela num intervalo fixo. Quando o carregamento trava o jogo por alguns ms, a tela usa os quadros que já estavam prontos, e o engasgo fica menor ou nem aparece. A reserva só existe enquanto uma área carrega, então no resto do tempo não há atraso extra no controle.
+- **Os reflexos de uma área nova chegam em vários quadros** (até ~0,1 s), e a lista de reflexos do jogo é criada uma vez só, em vez de ser refeita a cada área.
+- **As texturas virtuais que o jogo é obrigado a esperar** são lidas do disco na frente do resto (nos dois pacotes).
+
+**Só no pacote Full Ray Tracing**
+- **As peças de ray tracing de uma área nova são divididas entre vários quadros.** O jogo terminava ~200 delas num quadro só, ocupando a placa de vídeo por ~30 ms.
+- **Materiais novos não param mais o jogo:** o ray tracing continua com o conjunto anterior até o novo ficar pronto e troca escondido atrás da reserva de quadros. Um material novo pode aparecer no ray tracing até 0,25 s depois.
+- **O mapa por onde os inimigos andam** era montado duas vezes no mesmo quadro em cada área nova. Agora é montado uma vez só.
 
 **Carregamento**
 - **Thread de carregamento assíncrona** (`-AsyncLoadingThread`): os pacotes são lidos e montados fora da thread do jogo. Isso tirou os travamentos de 100 a 500 ms ao carregar áreas.
@@ -263,9 +270,9 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 - Limpeza a cada 15 min em vez de 2. Por segurança, ela volta a ser frequente se a RAM livre cair abaixo de 8 GB.
 
 **Ritmo dos quadros (frame pacing)**
-- **Limitador de precisão** no nível do RTSS e do Special K: timer de alta resolução mais espera ativa, com erro médio de 0,1 µs. Um quadro atrasado não gera "correria" nos seguintes.
-- **Limite automático** de 95% da taxa do monitor, recalculado a cada mapa, no máximo 200 fps.
-- **Limite adaptativo** que só desce, para a linha ficar estável.
+- **Ritmo preciso:** cada quadro vai para a tela num intervalo fixo. Um quadro atrasado não gera "correria" nos seguintes.
+- **Limite automático** de 95% da taxa do monitor, com teto de 200 fps (165 com ray tracing completo).
+- **Fps adaptativo** que desce quando a área é pesada demais e volta a subir depois.
 - Timer do Windows em 0,5 ms e `Sleep` preciso para as esperas do jogo.
 
 **Outros**
@@ -276,47 +283,34 @@ Se o PC não segura o limite numa área, o **limite adaptativo** desce 5% e fica
 - **Navegação da IA fora da thread do jogo:** o motor junta a geometria da malha de navegação dos inimigos de forma assíncrona (`bDoFullyAsyncNavDataGathering`, gravado no Engine.ini do usuário). O pico da navegação nas travessias caiu de ~33 ms para ~18 ms.
 - Animações atualizadas em paralelo, limpeza de memória dividida em tarefas menores entre os núcleos, cache de leitura do .pak maior, e o jogo não fica ocioso quando perde o foco.
 - Ajustes do D3D12 e do streaming que não mudam a imagem, como pools de memória maiores, liberação assíncrona e oclusão sem HZB.
-- Ray Tracing desligado e a cáustica da água feita com RT desligada (sem RT ela não aparece e só gastava tempo).
+- Pacote Sem Ray Tracing: Ray Tracing desligado e a cáustica da água feita com RT desligada (sem RT ela não aparece e só gastava tempo).
 - Força o DX12, mesmo com `-dx11` nas opções de inicialização.
 
-**Escolhas visuais (opcionais, no ini):** `r.MotionBlur.Max=0` (sem motion blur), `r.SceneColorFringeQuality=0` (sem aberração cromática) e `r.MaxAnisotropy=16` (filtro anisotrópico 16x). Apague as linhas no ini se preferir como o jogo vem.
+**Escolhas visuais (opcionais, no ini):** `r.MotionBlur.Max=0` (sem motion blur), `r.SceneColorFringeQuality=0` (sem aberração cromática) `r.MaxAnisotropy=16` (filtro anisotrópico 16x) e `[Visual] ReflexoMelhor=1` (reflexos de tela mais nítidos). Coloque `ReflexoMelhor=0` ou apague as outras linhas no ini se preferir como o jogo vem.
 
 ### Opções principais do ini
 
 | Seção / chave | Padrão | O que faz |
 |---|---|---|
-| `[Ritmo] LimiteHz` | `0` | `144` / `165` / ... = limite 5% abaixo desse valor (ver Recomendações) |
-| `[Ritmo] FpsFixo` | `auto` | `auto` = PorcentoHz% da taxa do monitor. Um número = limite fixo. `0` = sem limite |
-| `[Ritmo] PorcentoHz` | `95` | Porcentagem da taxa do monitor usada como teto |
-| `[Ritmo] FpsMaximo` | `200` | Teto do modo livre (o jogo não passa de 200) |
-| `[Ritmo] Adaptativo` | `1` | Limite estável que só desce quando o PC não acompanha |
+| `[Colchao] Ativar` | `1` | Liga ou desliga a reserva de quadros (`0` = desligada; aí vale o limitador do `[Ritmo]`) |
+| `[Colchao] FpsMaximo` / `FpsTravessia` | `200` (Sem RT) / `165` (Full RT) | Teto de fps, normal e enquanto uma área carrega. Deixe os dois iguais |
+| `[Colchao] FpsMinimo` | `60` | O fps adaptativo nunca desce abaixo disso |
+| `[Colchao] ReservaSoNaTravessia` | `1` | Reserva só enquanto uma área carrega (`0` = sempre: esconde mais, com mais atraso no controle) |
+| `[Render] PecasPorQuadro` | `6` (Full RT) | Peças de ray tracing terminadas por quadro (`0` = como o jogo) |
+| `[Render] TrocaRtNaReserva` | `250` (Full RT) | Espera máxima, em ms, até os materiais novos entrarem no ray tracing (`0` = como o jogo) |
 | `[Carregamento] PreAquecer` | `1` | Liga ou desliga o pré-aquecimento |
 | `[Carregamento] PreAquecerMaxAntesDoMenuMs` | `2000` | Tempo de pré-aquecimento antes do menu |
 | `[Carregamento] ColetaDeLixoNoLoading` | `1` | Faz a limpeza de memória atrás da tela de carregamento |
 | `[Carregamento] PreAquecerSoDados` | `1` | Pré-aquece só texturas, materiais, malhas estáticas e dados de iluminação (`0` = lista inteira, não recomendado: causava crashes) |
-| `[Visual] ReflexoMelhor` | `0` (SemRT) / `1` (RTLeve) | Reflexos de tela mais nítidos (SSR qualidade 4, resolução cheia). Custa ~0,3 a 0,8 ms |
+| `[Visual] ReflexoMelhor` | `1` | Reflexos de tela mais nítidos (SSR qualidade 4, resolução cheia). Custa ~0,3 a 0,8 ms |
 | `[Carregamento] StreamingAdaptativo` | `1` | Tempo de carregamento por quadro segue o tempo do quadro (`0` = fixo) |
 | `[Motor] NavegacaoAssincrona` | `1` | Dados da navegação da IA juntados fora da thread do jogo (`0` = como o jogo, tira a linha do Engine.ini) |
 | `[Render] CubemapSemEspera` | `1` | Capturas de reflexo enviadas com uma espera só (`0` = como o jogo) |
 | `[Render] AgruparBarreiras` | `1` | Agrupa as barreiras das rajadas de cópias de textura (`0` = como o jogo) |
 
-### Frametime: DX12 sem RT x DX11 (ms)
-
-| Medida | DX12 sem RT (esta versão) | DX11 (descartado) |
-|---|---|---|
-| Mediana (fps livre) | 5,05 ms | 5,0 a 6,4 ms (o limitador caiu de 200 para 150 fps) |
-| 99% dos quadros abaixo de | 5,85 ms | ~15 ms (estimado) |
-| 99,9% dos quadros abaixo de | 6,0 a 8,5 ms | ~25 a 45 ms (estimado) |
-| Picos acima de 20 ms em jogo | ~1 por minuto, só em travessias | ~50 por minuto no começo da fase (até 129 ms) |
-
-Medido numa RTX 5090 em 4K. O DX11 foi medido numa sessão curta (25 s de jogo).
-
 ### O que ainda pode engasgar
 
-Alguns picos curtos (cerca de 18 a 25 ms) ainda podem aparecer em algumas travessias. Eles vêm do próprio jogo, e removê-los mudaria a imagem ou o comportamento do jogo:
-1. A última espera que sobrou no envio das capturas de reflexo da área nova.
-2. A IA montando a navegação da área nova (agora ~18 ms, antes ~33 ms).
-3. Parte do código de gameplay do próprio jogo e os primeiros quadros depois de uma tela de carregamento.
+Alguns picos curtos ainda podem aparecer, principalmente ao entrar pela primeira vez numa área muito pesada, quando começa uma cena do jogo ou no primeiro segundo depois de uma tela de carregamento. Eles vêm do próprio jogo. Se o jogo fechar ou travar com esta versão, coloque `Ativar=0` em `[Colchao]` e abra uma issue com o `FISTStutterFix.log`.
 
 ### Créditos e licenças
 

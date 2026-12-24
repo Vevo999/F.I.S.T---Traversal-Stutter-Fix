@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.15.28"
+#define FIX_VERSION "1.21.3"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -393,15 +393,24 @@ static BOOL WINAPI Hk_PeekMessageW(LPMSG msg, HWND wnd, UINT a, UINT b, UINT rm)
 }
 
 static void CubeReport(); static void BarReport();
+static void CubeParkWork(double until);
 static volatile LONG g_tcArmed;
 #include "profiler.inc"
 #include "pace.inc"
+static uint8_t* volatile g_tcAlt; static bool EnsureFlushHook();
+#include "cushion.inc"
 #include "tcap.inc"
 #include "display.inc"
 #include "loads.inc"
 #include "preload.inc"
 #include "gputrace.inc"
 #include "cube.inc"
+#include "occl.inc"
+#include "navprobe.inc"
+#include "meshgate.inc"
+#include "deepreserve.inc"
+#include "rtpipe.inc"
+#include "gpuclock.inc"
 #include "engineini.inc"
 
 // ---------------------------------------------------------------- CPU
@@ -664,7 +673,7 @@ static void Init()
             }
             if (IniInt(L"Carregamento", L"PreAquecerEmLote", 0) && EnsureFlushHook()) Log("warm: batch mode ready (requests queued together, one flush per batch)");
             InstallTCap();
-            if (g_monitor || g_tcOn || g_paceFps > 0 || g_paceAuto || IniInt(L"Ritmo", L"FpsFixo", IniInt(L"TraversalCap", L"FpsFixo", 0)) > 0) HookEngineTick();
+            if (g_monitor || g_cuHooked || g_tcOn || g_paceFps > 0 || g_paceAuto || IniInt(L"Ritmo", L"FpsFixo", IniInt(L"TraversalCap", L"FpsFixo", 0)) > 0) HookEngineTick();
             Log("profiler: %s (every %d ms, GameThread / RenderThread / RHIThread, only reported for spikes)", g_profOn ? "on" : "off", g_profIntervalMs);
             return ProfilerThread(nullptr);
         }, nullptr, 0, nullptr);
@@ -673,7 +682,15 @@ static void Init()
 
     WriteEngineIni();
     InstallPace();
+    InstallCushion();
     InstallCubeFix();
+    InstallOcclusionFrames();
+    InstallNavProbe();
+    InstallMeshGate();
+    InstallDeepReserve();
+    InstallFlushDelay();
+    InstallRtSwitch();
+    InstallGpuClock();
     if (PatchIat("USER32.dll", "PeekMessageW", (void*)Hk_PeekMessageW, (void**)&o_PeekMessageW)) Log("hook: game thread frame hook on");
     g_wantAlt = IniInt(L"Carregamento", L"AsyncLoadingThread", 1);
     g_wantApi = IniInt(L"Motor", L"DirectX", 0); if (g_wantApi != 11 && g_wantApi != 12) g_wantApi = 0;

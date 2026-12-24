@@ -15,7 +15,7 @@ static double g_tcFactorStart = 0.65, g_tcStartDur = 0.3, g_tcBurstAt = -100;
 static int g_tcNSteps; static double g_tcStepPct[8], g_tcStepEnd[8];   // [TraversalCap] Etapas = pct:ms,...
 static bool g_tcPkgHigh;
 static LONG g_tcPkgNow; static int g_tcBigPkgs = 300, g_tcBigPct = 55;
-static uint8_t* volatile g_tcAlt;   // FAsyncLoadingThread (captured from its FlushLoading)
+// g_tcAlt (main.cpp): FAsyncLoadingThread, captured from its FlushLoading
 
 typedef void (*TcFlush_t)(void*, int);
 static TcFlush_t o_TcFlush;
@@ -59,7 +59,9 @@ static void TCapTrigger(double now, int why)   // 0 hitch, 1 disk reads, 2 packa
 static void TCapFrame(LONGLONG lastTick, double ms)
 {
     if (!lastTick) return;
-    if (!g_tcArmed) { g_tcActive = false; g_paceNext = 0; g_paceNeedHz = true; InterlockedExchange64(&g_tcBytes, 0); return; }
+    bool cushion = CushionFrame(g_tcArmed != 0);
+    if (!g_tcArmed) { g_tcActive = false; g_paceNext = 0; g_paceNeedHz = true; InterlockedExchange64(&g_tcBytes, 0); CushionMenuPace(); return; }
+    if (cushion) { g_paceNext = 0; return; }   // the cushion paces the frames on the screen
     if (!g_tcOn) { PaceFixed(lastTick); return; }
     double now = NowSec();
     if (now - g_tcWinStart >= g_tcWin) {
