@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.21.0"
+#define FIX_VERSION "1.21.1"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -409,6 +409,7 @@ static uint8_t* volatile g_tcAlt; static bool EnsureFlushHook();
 #include "navprobe.inc"
 #include "meshgate.inc"
 #include "deepreserve.inc"
+#include "rtpipe.inc"
 #include "gpuclock.inc"
 #include "engineini.inc"
 
@@ -688,6 +689,7 @@ static void Init()
     InstallMeshGate();
     InstallDeepReserve();
     InstallFlushDelay();
+    InstallRtSwitch();
     InstallGpuClock();
     if (PatchIat("USER32.dll", "PeekMessageW", (void*)Hk_PeekMessageW, (void**)&o_PeekMessageW)) Log("hook: game thread frame hook on");
     g_wantAlt = IniInt(L"Carregamento", L"AsyncLoadingThread", 1);

@@ -30,6 +30,7 @@ static double g_cuDelay; static LONG g_cuDelayN;           // from the start of 
 // statistics of the last 20 seconds (RHI thread writes, except the g_cuSlow counter)
 static uint32_t g_cuHist[1000]; static LONG g_cuN, g_cuLate; static double g_cuMax, g_cuHeld, g_cuLastShown, g_cuNextLog;
 static volatile LONG g_cuSlow, g_cuAreas; static int g_cuLateLogs;
+static std::atomic<double> g_rtFillUntil{0}; static volatile LONG g_cuReady;      // rtpipe.inc: keep the reserve filled until then; frames in a row that were ready early
 
 static void CuWaitUntil(double until)
 {
@@ -65,6 +66,7 @@ static LONG Hk_PresentInternal(void* vp, int sync)
         }
         g_cuHeld += (now - t0) * 1000;
     }
+    if (slack > 0.3 * g_cu.P) InterlockedIncrement(&g_cuReady); else InterlockedExchange(&g_cuReady, 0);
     double late = g_cu.Shown(now);
     {
         double d = now - g_gateStart[g_gateShown & 15]; if (d > 0 && d < 0.2) { g_cuDelay += d * 1000; ++g_cuDelayN; }
@@ -185,6 +187,7 @@ static void GateFrame(bool fresh)
         LONG64 lq = g_gateLateQpc; double lateAt = lq ? double(lq - g_qpc0.QuadPart) / double(g_qpf.QuadPart) : -10;
         if (n > 0 || g_capLeft > 0) fillUntil = std::max(fillUntil, now + 1.0);
         fillUntil = std::max(fillUntil, lateAt + 0.5);
+        fillUntil = std::max(fillUntil, g_rtFillUntil.load());
         bool cross = now < fillUntil;
         InterlockedExchange(&g_gateFull, cross); InterlockedIncrement(&g_gateTicks); if (cross) InterlockedIncrement(&g_gateFilled);
         int lim = g_gate.Limit(cross, now);
