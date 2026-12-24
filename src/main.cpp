@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.20.7"
+#define FIX_VERSION "1.20.8"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -408,6 +408,7 @@ static uint8_t* volatile g_tcAlt; static bool EnsureFlushHook();
 #include "occl.inc"
 #include "navprobe.inc"
 #include "deepreserve.inc"
+#include "gpuclock.inc"
 #include "engineini.inc"
 
 // ---------------------------------------------------------------- CPU
@@ -685,6 +686,7 @@ static void Init()
     InstallNavProbe();
     InstallDeepReserve();
     InstallFlushDelay();
+    InstallGpuClock();
     if (PatchIat("USER32.dll", "PeekMessageW", (void*)Hk_PeekMessageW, (void**)&o_PeekMessageW)) Log("hook: game thread frame hook on");
     g_wantAlt = IniInt(L"Carregamento", L"AsyncLoadingThread", 1);
     g_wantApi = IniInt(L"Motor", L"DirectX", 0); if (g_wantApi != 11 && g_wantApi != 12) g_wantApi = 0;

@@ -14,6 +14,7 @@
 #include "cushion_core.h"
 static int g_cuFree, g_cuFreeMax = 200, g_cuTravFps = 120, g_cuPkgs = 6;   // Fps=0: free fps, bigger cushion only while an area loads
 static volatile LONG g_cuWant;                            // fps wanted right now (free mode)
+static void ClockLate(double ms);
 static int g_cuOn, g_cuFps = 120, g_cuMin = 60; static bool g_cuHooked;
 static CushionCore g_cu;
 static volatile LONG g_cuActive, g_cuSeen, g_cuReflexSent;
@@ -77,6 +78,7 @@ static LONG Hk_PresentInternal(void* vp, int sync)
             ++g_cuN; int b = (int)(ms * 10); ++g_cuHist[b > 999 ? 999 : b]; if (ms > g_cuMax) g_cuMax = ms;
             if (late > g_cu.P / 8) {
                 ++g_cuLate;
+                if (late > 0.005) ClockLate(ms);
                 if (late > 0.002 && g_cuLateLogs++ < 200) Log("cushion: a stall got through, %.1f ms on the screen instead of %.1f (reserve %s, %ld frames on their way)", ms, g_cu.P * 1000, g_gateFull ? "wanted" : "not wanted", (long)(g_gateStarted - g_gateShown));
             }
         }
