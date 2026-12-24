@@ -7,29 +7,31 @@
 // Nothing is held back on the GPU side: each mesh creates and builds its geometry in one go, in the engine's order and with
 // the engine's barriers, and an area is only put into the world once all of its objects have finished loading.
 // Loads without a time limit (blocking ones) are never touched.
+// 1.21.3: a character mesh (enemies, props with bones) has far more vertex data than a static one: the worst frame of the
+// 1.21.2 test had ~1800 buffers with ~185 MB in 4 frames and almost no geometry build. Two of them fill a frame's budget.
 typedef int (*PostLoadDeferred_t)(uint8_t* pkg, double start, bool useLimit, float* limit); static PostLoadDeferred_t o_PostLoadDeferred;
-typedef void (*MeshPostLoad_t)(uint8_t* mesh); static MeshPostLoad_t o_MeshPostLoad;
+typedef void (*MeshPostLoad_t)(uint8_t* mesh); static MeshPostLoad_t o_MeshPostLoad, o_SkelPostLoad;
 static int g_mgN;                                          // pieces per frame, 0 = off
 static float* g_mgLimit;                                   // limit of the running call (game thread only, like all of this)
-static UINT64 g_mgFrame; static double g_mgSince; static int g_mgCount, g_mgMesh; static bool g_mgFull;
-static struct { double from, last; int pieces, meshes, frames, full, most; } g_mgRun;   // one area
+static UINT64 g_mgFrame; static double g_mgSince; static int g_mgCount, g_mgMesh, g_mgSkel; static bool g_mgFull;
+static struct { double from, last; int pieces, meshes, skel, frames, full, most; } g_mgRun;   // one area
 
 static int MgBudget() { return g_mgRun.full <= 90 ? g_mgN : g_mgN << std::min(5, 1 + (g_mgRun.full - 91) / 30); }   // never makes a big area wait long
 static void MgNewFrame(UINT64 frame, double now)
 {
     if (g_mgCount) {
-        ++g_mgRun.frames; g_mgRun.pieces += g_mgCount; g_mgRun.meshes += g_mgMesh; g_mgRun.most = std::max(g_mgRun.most, g_mgCount); g_mgRun.last = g_mgSince;
+        ++g_mgRun.frames; g_mgRun.pieces += g_mgCount; g_mgRun.meshes += g_mgMesh; g_mgRun.skel += g_mgSkel; g_mgRun.most = std::max(g_mgRun.most, g_mgCount); g_mgRun.last = g_mgSince;
         if (g_mgFull) ++g_mgRun.full;
     }
     if (g_mgRun.frames && now - g_mgRun.last > 0.5) {
         static int logs;
-        if (g_mgRun.pieces >= 20 && logs++ < 200)
-            Log("geometry: %d ray tracing pieces of %d meshes arrived in %d frames over %.0f ms, most in one frame %d (loader stopped early in %d frames)",
-                g_mgRun.pieces, g_mgRun.meshes, g_mgRun.frames, (g_mgRun.last - g_mgRun.from) * 1000, g_mgRun.most, g_mgRun.full);
+        if ((g_mgRun.pieces >= 20 || g_mgRun.skel >= 4) && logs++ < 200)
+            Log("geometry: %d ray tracing pieces of %d meshes and %d character meshes arrived in %d frames over %.0f ms, most in one frame %d (loader stopped early in %d frames)",
+                g_mgRun.pieces, g_mgRun.meshes, g_mgRun.skel, g_mgRun.frames, (g_mgRun.last - g_mgRun.from) * 1000, g_mgRun.most, g_mgRun.full);
         g_mgRun = {};
     }
     if (!g_mgRun.frames) g_mgRun.from = now;
-    g_mgFrame = frame; g_mgSince = now; g_mgCount = g_mgMesh = 0; g_mgFull = false;
+    g_mgFrame = frame; g_mgSince = now; g_mgCount = g_mgMesh = g_mgSkel = 0; g_mgFull = false;
 }
 static int Hk_PostLoadDeferred(uint8_t* pkg, double start, bool useLimit, float* limit)
 {
@@ -55,6 +57,20 @@ static void Hk_MeshPostLoad(uint8_t* mesh)
     g_mgCount += lods; ++g_mgMesh;
     if (g_mgCount >= MgBudget()) { g_mgFull = true; *g_mgLimit = -1.0f; }
 }
+static volatile LONG g_mgSkelFree;                         // finished in blocking loads or on another thread: not spread
+static void Hk_SkelPostLoad(uint8_t* mesh)
+{
+    o_SkelPostLoad(mesh);
+    if (GetCurrentThreadId() != g_mainTid || !g_mgLimit) {
+        LONG n = InterlockedIncrement(&g_mgSkelFree);
+        if (g_tcArmed && n % 10 == 1 && n < 400) Log("geometry: %ld character meshes finished outside the limited loader so far", n);
+        return;
+    }
+    uint8_t* rd = *(uint8_t**)(mesh + 0x78);               // render data; its first member is the array of LODs
+    if (!rd || *(int*)(rd + 8) <= 0) return;
+    g_mgCount += (g_mgN + 1) / 2; ++g_mgSkel;
+    if (g_mgCount >= MgBudget()) { g_mgFull = true; *g_mgLimit = -1.0f; }
+}
 static void InstallMeshGate()
 {
     g_mgN = std::min(200, IniInt(L"Render", L"PecasPorQuadro", 0));
@@ -65,5 +81,9 @@ static void InstallMeshGate()
     if (memcmp(p1, s1, sizeof s1) || memcmp(p2, s2, sizeof s2)) { Log("geometry: code differs from the analysed build, nothing changed"); return; }
     if (MH_CreateHook(p1, (void*)Hk_PostLoadDeferred, (void**)&o_PostLoadDeferred) != MH_OK || MH_CreateHook(p2, (void*)Hk_MeshPostLoad, (void**)&o_MeshPostLoad) != MH_OK
         || MH_EnableHook(p1) != MH_OK || MH_EnableHook(p2) != MH_OK) { MH_DisableHook(p1); MH_DisableHook(p2); Log("geometry: hook failed, nothing changed"); return; }
-    Log("geometry: the loader finishes at most ~%d ray tracing pieces per frame while playing", g_mgN);
+    static const uint8_t s3[] = { 0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x6C,0x24,0x10,0x48,0x89,0x74,0x24,0x18,0x48,0x89,0x7C,0x24,0x20,0x41,0x56,0x48,0x83,0xEC,0x30,0x48,0x8B,0xD9,0xE8,0xCE,0x34 };
+    uint8_t* p3 = g_base + 0x5F40CF0;                      // USkeletalMesh::PostLoad
+    if (memcmp(p3, s3, sizeof s3) || MH_CreateHook(p3, (void*)Hk_SkelPostLoad, (void**)&o_SkelPostLoad) != MH_OK || MH_EnableHook(p3) != MH_OK)
+        Log("geometry: character meshes are not spread (code differs)");
+    Log("geometry: the loader finishes at most ~%d ray tracing pieces or 2 character meshes per frame while playing", g_mgN);
 }

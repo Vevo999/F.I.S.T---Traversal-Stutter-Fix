@@ -14,6 +14,9 @@
 // The caller never gets null from here: it takes the signature of every answer as "the last one used", so its own previous
 // pipeline may be one that is still being made. The pipeline in use is looked up in the engine's cache every time, never kept
 // by pointer (the cache may drop it); if it is gone, the engine's blocking call is made.
+// 1.21.3: while an area loads, the materials change in every frame and the engine began a pipeline for each of these lists (20 in
+// 0.16 s, up to 28 ms of a worker thread each, all but the last one useless). Now one is asked for only when the list has stayed
+// the same for ~3 frames, or every 0.12 s while it keeps changing.
 typedef void* (*GetRtPipeline_t)(void* list, uint8_t* init, uint32_t flags); static GetRtPipeline_t o_GetRtPipeline;
 typedef void* (*FindRtPipeline_t)(const void* sig); static FindRtPipeline_t g_findRtPipeline;   // by signature; marks it as used
 static double g_rtMax;                                     // longest wait for the reserve, s; 0 = off
@@ -24,6 +27,14 @@ struct RtSig {                                             // start of the initi
 static_assert(sizeof(RtSig) == 0x28, "signature");
 struct RtSwitch {                                          // one per set of ray generation, miss and callable shaders (render thread only)
     RtSig sig{}; bool known = false; double since = 0;     // sig: pipeline in use
+    uint64_t seen = 0, asked = 0; double seenAt = 0, waitFrom = 0;
+    bool Settled(uint64_t hit, double now)                 // false = the list of materials is still changing, do not ask for a pipeline yet
+    {
+        if (hit == asked) return true;
+        if (hit != seen) { seen = hit; seenAt = now; if (waitFrom == 0) waitFrom = now; }
+        if (now - seenAt < 0.015 && now - waitFrom < 0.12) return false;
+        asked = hit; waitFrom = 0; return true;
+    }
     // ready: the pipeline for the present materials is finished. True = use it now
     bool Use(const RtSig& want, bool ready, double now, bool filling, double filled, int early, double maxWait)
     {
@@ -34,9 +45,9 @@ struct RtSwitch {                                          // one per set of ray
         if (known && !full && now - since < maxWait) return false;
         return true;
     }
-    void Take(const RtSig& s) { sig = s; known = true; since = 0; }
+    void Take(const RtSig& s) { sig = s; known = true; since = 0; asked = s.hit; waitFrom = 0; }
 };
-static struct { LONG n, forced, held, saved; double worst; } g_rtStat;
+static struct { LONG n, forced, held, saved, skipped; double worst; } g_rtStat;
 static bool RtPending(void* r)                             // handed out while still being made: the RHI thread will wait for it
 {
     uint8_t* ev = r ? *(uint8_t**)((uint8_t*)r + 8) : nullptr;
@@ -68,9 +79,11 @@ static void* Hk_GetRtPipeline(void* list, uint8_t* init, uint32_t flags)
         s->Take(want); return r;
     }
     double now = NowSec();
+    bool same = want.hit == s->sig.hit;
+    if (!same && !s->Settled(want.hit, now)) { g_rtFillUntil = now + 0.1; ++g_rtStat.skipped; return cur; }
     void* r = o_GetRtPipeline(list, init, 1);
     bool filling = g_gateFull != 0; if (!filling) full = 0; else if (full == 0) full = now;
-    bool same = want.hit == s->sig.hit; int early = g_cuReady;
+    int early = g_cuReady;
     if (!same) {
         g_rtFillUntil = now + 0.1;                         // being made or about to be used: keep the reserve filled
         if (!(flags & 1)) { if (s->since == 0) ++g_rtStat.saved; }
@@ -82,7 +95,7 @@ static void* Hk_GetRtPipeline(void* list, uint8_t* init, uint32_t flags)
     } else if (!use) ++g_rtStat.held;
     if (use) s->Take(want);
     if (now >= next) {
-        if (next > 0 && (g_rtStat.n || g_rtStat.held)) Log("rt: last 20 s %ld changes of the ray tracing pipeline (%ld without a full reserve, %.0f ms of wait at most, %ld frames drawn with the previous one, %ld waits of the RHI thread avoided)", g_rtStat.n, g_rtStat.forced, g_rtStat.worst, g_rtStat.held, g_rtStat.saved);
+        if (next > 0 && (g_rtStat.n || g_rtStat.held)) Log("rt: last 20 s %ld changes of the ray tracing pipeline (%ld without a full reserve, %.0f ms of wait at most, %ld frames drawn with the previous one, %ld waits of the RHI thread avoided, %ld frames with the list still changing)", g_rtStat.n, g_rtStat.forced, g_rtStat.worst, g_rtStat.held, g_rtStat.saved, g_rtStat.skipped);
         g_rtStat = {}; next = now + 20;
     }
     return use ? r : cur;
