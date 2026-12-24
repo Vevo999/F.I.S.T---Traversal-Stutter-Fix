@@ -77,7 +77,7 @@ static LONG Hk_PresentInternal(void* vp, int sync)
             ++g_cuN; int b = (int)(ms * 10); ++g_cuHist[b > 999 ? 999 : b]; if (ms > g_cuMax) g_cuMax = ms;
             if (late > g_cu.P / 8) {
                 ++g_cuLate;
-                if (late > 0.002 && g_cuLateLogs++ < 200) Log("cushion: a stall got through, %.1f ms on the screen instead of %.1f", ms, g_cu.P * 1000);
+                if (late > 0.002 && g_cuLateLogs++ < 200) Log("cushion: a stall got through, %.1f ms on the screen instead of %.1f (reserve %s, %ld frames on their way)", ms, g_cu.P * 1000, g_gateFull ? "wanted" : "not wanted", (long)(g_gateStarted - g_gateShown));
             }
         }
     }
