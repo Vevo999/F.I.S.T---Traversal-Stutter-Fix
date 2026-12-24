@@ -25,6 +25,36 @@ static bool WarmRenderOnly(const std::wstring& path)
     return false;
 }
 
+// 1.21.8 [Carregamento] PreAquecerMalhas=1: in this game S_ is not a sound but a static mesh of the scenery (~2,600: walls, floors,
+// props), and Mesh_ one of the effects. The filter above left them out since 1.15.28 because of the name, so every new area loaded
+// its own scenery while the player was already walking in: objects came into view late, and their ray tracing geometry was built
+// at that moment. Only names inside the scenery and effect folders are taken, and what turns out not to be a static mesh when it
+// is loaded is not kept.
+static bool g_warmMeshes;
+static void* g_warmMeshClass; static size_t g_warmMeshOk, g_warmMeshOther;
+static bool WarmSceneMesh(const std::wstring& path)
+{
+    static const wchar_t* dirs[] = { L"/Game/Environment/", L"/Game/MarketplaceAssets/", L"/Game/FX_Effect/", L"/Game/Destructible/", L"/Game/Vehicle/", L"/Game/Interaction/" };
+    bool in = false; for (const wchar_t* d : dirs) in = in || path.compare(0, wcslen(d), d) == 0;
+    if (!in) return false;
+    std::wstring l = path; for (auto& c : l) c = towlower(c);
+    static const wchar_t* no[] = { L"skeleton", L"physics", L"anim", L"sound", L"montage", L"_setup", L"_loop", L"/textures/" };
+    for (const wchar_t* w : no) if (l.find(w) != std::wstring::npos) return false;
+    std::wstring n = l.substr(l.rfind(L'/') + 1);
+    return n.compare(0, 2, L"s_") == 0 || n.compare(0, 5, L"mesh_") == 0 || (n.compare(0, 3, L"sm_") == 0 && !WarmRenderOnly(path));
+}
+static void WarmKeep(void* obj, const std::wstring& path)
+{
+    if (!obj) { ++g_warmBad; return; }
+    void* cls = *(void**)((uint8_t*)obj + 0x10);           // UObject::ClassPrivate
+    size_t sl = path.rfind(L'/');
+    if (!g_warmMeshClass && path.compare(sl + 1, 3, L"SM_") == 0) g_warmMeshClass = cls;
+    if (g_warmMeshes && !WarmRenderOnly(path)) {
+        if (cls != g_warmMeshClass) { ++g_warmMeshOther; return; }
+        ++g_warmMeshOk;
+    }
+    RootObject(obj); ++g_warmOk;
+}
 
 // 1.15.27: [Carregamento] PreAquecerSoDados=1 (default) keeps only plain data assets (textures, meshes, materials,
 // anim sequences, sounds, built data) in the pre-warm. Blueprints/montages/anim BPs kept loaded and rooted from the
@@ -32,7 +62,8 @@ static bool WarmRenderOnly(const std::wstring& path)
 // and an access violation in Blueprint/anim code); with the pre-warm off it never crashed.
 static void WarmLoadList()
 {
-    bool onlyData = IniInt(L"Carregamento", L"PreAquecerSoDados", 1) != 0; unsigned skipped = 0;
+    bool onlyData = IniInt(L"Carregamento", L"PreAquecerSoDados", 1) != 0; unsigned skipped = 0; std::vector<std::wstring> meshes;
+    g_warmMeshes = onlyData && IniInt(L"Carregamento", L"PreAquecerMalhas", 0) != 0;
     wchar_t path[MAX_PATH]; swprintf(path, MAX_PATH, L"%lsFISTStutterFix_warm.txt", g_dir);
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) { Log("warm: FISTStutterFix_warm.txt not found, pre-warm off"); return; }
@@ -48,9 +79,11 @@ static void WarmLoadList()
         if (l.rfind("; END_BASIC", 0) == 0 && g_warmLevel < 2) break;
         if (l.size() < 8 || l[0] != '/') continue;
         std::wstring w(l.begin(), l.end());
-        if (onlyData && !WarmRenderOnly(w)) { ++skipped; continue; }
+        if (onlyData && !WarmRenderOnly(w)) { if (g_warmMeshes && WarmSceneMesh(w)) meshes.push_back(w); else ++skipped; continue; }
         g_warm->push_back(w);
     }
+    g_warm->insert(g_warm->end(), meshes.begin(), meshes.end());   // last: by then an SM_ mesh has shown what a static mesh is
+    if (!meshes.empty()) Log("warm: %u meshes of the scenery and effects are pre-warmed too", (unsigned)meshes.size());
     if (skipped) Log("warm: %u Blueprint/montage/other entries left out (only textures, materials, static meshes and built data are pre-warmed)", skipped);
     Log("warm: %u items in the pre-warm list (level %s)", (unsigned)g_warm->size(), g_warmLevel >= 2 ? "full" : "basic");
 }
@@ -115,7 +148,7 @@ static void WarmStep(double budgetMs)
             o_TcFlush(g_tcAlt, -1);
             for (size_t i = s0; i < s1; ++i) {
                 void* obj = o_StaticLoadObject(objCls, nullptr, (*g_warm)[i].c_str(), nullptr, 0x2010, nullptr, true, nullptr);
-                if (obj) { RootObject(obj); ++g_warmOk; } else ++g_warmBad;
+                WarmKeep(obj, (*g_warm)[i]);
             }
             g_warmNext = s1;
             { static int nb; LARGE_INTEGER t1; QueryPerformanceCounter(&t1); if (nb++ < 3) Log("warm: batch of %u in %.0f ms", (unsigned)(s1 - s0), double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(g_qpf.QuadPart)); }
@@ -126,7 +159,7 @@ static void WarmStep(double budgetMs)
     }
     while (g_warmNext < g_warm->size()) {
         void* obj = o_StaticLoadObject(objCls, nullptr, (*g_warm)[g_warmNext++].c_str(), nullptr, 0x2010, nullptr, true, nullptr);
-        if (obj) { RootObject(obj); ++g_warmOk; } else ++g_warmBad;
+        WarmKeep(obj, (*g_warm)[g_warmNext - 1]);
         if ((g_warmNext & 127) == 0 && !WarmMemOk()) { g_warmMemStop = true; g_warmNext = g_warm->size(); break; }
         QueryPerformanceCounter(&b);
         if (budgetMs > 0 && double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_qpf.QuadPart) >= budgetMs) break;
@@ -136,6 +169,7 @@ static void WarmStep(double budgetMs)
     g_warmMs += double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_qpf.QuadPart);
     if (g_warmNext >= g_warm->size())
     { Log("warm: done%s, %u loaded and kept in memory (%u not found), %.1f s of loading in total", (batchN > 0 && g_tcAlt) ? " (batch mode)" : "", (unsigned)g_warmOk, (unsigned)g_warmBad, g_warmMs / 1000.0);
+      if (g_warmMeshes) Log("warm: %u of them meshes of the scenery and effects (%u others not kept)", (unsigned)g_warmMeshOk, (unsigned)g_warmMeshOther);
       int r, v; MemNow(r, v); Log("memory: after pre-warm the game uses %d MB RAM, %d MB video memory", r, v); }
 }
 

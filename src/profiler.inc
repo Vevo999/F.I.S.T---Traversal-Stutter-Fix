@@ -156,6 +156,7 @@ static void GpuFrame(bool spike, double ms, double median);
 static void WarmFrame();
 static void TCapFrame(LONGLONG lastTick, double ms);
 static double g_tcLastMs;
+static double g_asActMin, g_asActMax;                     // 1.21.8 [Carregamento] AtoresMinUs / AtoresMaxUs, ms; 0 = 2/3 of the loading budget
 static void PopinFrame(double ms);
 // 1.15.21 [Carregamento] StreamingAdaptativo: the streaming budget per frame follows the real frame time
 // (s.AsyncLoadingTimeLimit = Parte% of the average frame, between MinMs and MaxMs; actors update = 2/3 of it)
@@ -170,6 +171,7 @@ static void AdaptStream(double ms)
         g_asPart = IniInt(L"Carregamento", L"StreamingParte", 45) / 100.0;
         g_asMin = IniInt(L"Carregamento", L"StreamingMinUs", 1000) / 1000.0;
         g_asMax = IniInt(L"Carregamento", L"StreamingMaxUs", 8000) / 1000.0;
+        g_asActMax = IniInt(L"Carregamento", L"AtoresMaxUs", 0) / 1000.0; g_asActMin = std::min(g_asActMax, IniInt(L"Carregamento", L"AtoresMinUs", 1000) / 1000.0);
     }
     if (!g_asOn || !g_tcArmed || !g_cmSlot || !*g_cmSlot) return;
     if (!g_asLoad) {
@@ -190,7 +192,7 @@ static void AdaptStream(double ms)
     typedef void (*SetFn)(void*, const wchar_t*, uint32_t);
     wchar_t b[32]; swprintf(b, 32, L"%.2f", lim);
     ((SetFn)(*(void***)g_asLoad)[kVtSet])(g_asLoad, b, ECVF_SetByCode);
-    if (g_asActors) { swprintf(b, 32, L"%.2f", lim * 0.66 < 1.0 ? 1.0 : lim * 0.66); ((SetFn)(*(void***)g_asActors)[kVtSet])(g_asActors, b, ECVF_SetByCode); }
+    if (g_asActors) { swprintf(b, 32, L"%.2f", g_asActMax > 0 ? (lim <= g_asMin ? g_asActMin : g_asActMax) : lim * 0.66 < 1.0 ? 1.0 : lim * 0.66); ((SetFn)(*(void***)g_asActors)[kVtSet])(g_asActors, b, ECVF_SetByCode); }
     static int nLog; if (nLog++ < 20) Log("streaming: budget %.2f ms (frame %.2f ms)", lim, g_asEma);
 }
 
