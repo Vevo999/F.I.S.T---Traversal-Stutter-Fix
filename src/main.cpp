@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.22.1"
+#define FIX_VERSION "1.23.0"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -411,6 +411,7 @@ static uint8_t* volatile g_tcAlt; static bool EnsureFlushHook();
 #include "navprobe.inc"
 #include "meshgate.inc"
 #include "lightahead.inc"
+#include "earlyarea.inc"
 #include "deepreserve.inc"
 #include "rtpipe.inc"
 #include "refltest.inc"
@@ -691,7 +692,7 @@ static void Init()
     InstallCubeFix();
     InstallOcclusionFrames();
     InstallNavProbe();
-    InstallMeshGate(); InstallLightAhead();
+    InstallMeshGate(); InstallLightAhead(); InstallEarlyArea();
     InstallDeepReserve();
     InstallFlushDelay();
     InstallRtSwitch(); InstallReflTest();

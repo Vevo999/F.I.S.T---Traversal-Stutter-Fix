@@ -194,6 +194,8 @@ static std::wstring UrlMap(void* url)
 // static meshes and built data are in the list; no Blueprint goes through here.
 // 1.22.1: faster. The next group (256) is on its way while the previous one is picked up, and the slice grows to 5 ms while the menu
 // keeps its pace (down to 1.5 ms after a late frame).
+// 1.23.0: groups of 2048. In the 1.22.1 test 10,358 items took 7.7 s: the picking up was only 0.1 s of it, the loader ran dry at the
+// end of each of the 40 small groups. The same slice per frame, so the menu keeps its pace.
 struct WarmPipe {
     size_t ready = 0, asked = 0, goal = 0;                 // [next, ready) in memory, [ready, asked) on their way, up to goal in this group
     double from = 0;
@@ -203,9 +205,9 @@ struct WarmPipe {
         if (ready < next) ready = next;
         if (asked < ready) asked = ready;
         if (goal < asked) goal = asked;
-        if (asked > ready && asked == goal && (loading <= 0 || now - from > 3.0)) ready = asked;   // the whole group is in memory
-        if (asked == ready && ready - next <= 256) goal = std::min(size, asked + 256);
-        size_t n = std::min<size_t>(goal - asked, 32); if (n) from = now;
+        if (asked > ready && asked == goal && (loading <= 0 || now - from > 6.0)) ready = asked;   // the whole group is in memory
+        if (asked == ready && ready - next <= 1024) goal = std::min(size, asked + 2048);
+        size_t n = std::min<size_t>(goal - asked, 64); if (n) from = now;
         asked += n; return n;
     }
 };

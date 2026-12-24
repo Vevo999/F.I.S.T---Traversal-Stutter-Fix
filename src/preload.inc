@@ -91,11 +91,12 @@ static void HookPostLoadGC()
         Log("gc: post-load full GC moved behind the loading screen");
 }
 
+static void EarlyReset();                                   // earlyarea.inc
 static bool Hk_LoadMap(void* eng, void* ctx, void* url, void* pending, void* err)
 {
     std::wstring map = UrlMap(url);
     InterlockedExchange(&g_warmInMenu, 0);
-    InterlockedExchange(&g_tcArmed, 0);
+    InterlockedExchange(&g_tcArmed, 0); EarlyReset();
     bool r = o_LoadMap(eng, ctx, url, pending, err);
     if (GetCurrentThreadId() != g_mainTid) return r;
     Log("map: %ls loaded%s", map.empty() ? L"(unknown)" : map.c_str(), r ? "" : " (failed)");
