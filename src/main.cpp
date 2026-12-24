@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.21.5"
+#define FIX_VERSION "1.21.6"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
