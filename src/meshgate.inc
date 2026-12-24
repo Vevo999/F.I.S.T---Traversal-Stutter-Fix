@@ -1,0 +1,69 @@
+// ---------------------------------------------------------------- [Render] PecasPorQuadro (1.21.0)
+// With ray tracing on, every LOD of every static mesh of a new area is built as ray tracing geometry in the frame in which the
+// mesh finishes loading, ~0.13 ms of GPU each. The loader stops for the frame only when its TIME is up, and a mesh takes it
+// a few microseconds, so ~200 of them finish in one frame: a GPU frame of 28-34 ms (measured) that no reserve can hide.
+// Here the loader is also told that its time is up once N pieces have finished in this frame. It is the loader's own stop:
+// it goes on with the next object in the next frame, as after any frame in which the time ran out.
+// Nothing is held back on the GPU side: each mesh creates and builds its geometry in one go, in the engine's order and with
+// the engine's barriers, and an area is only put into the world once all of its objects have finished loading.
+// Loads without a time limit (blocking ones) are never touched.
+typedef int (*PostLoadDeferred_t)(uint8_t* pkg, double start, bool useLimit, float* limit); static PostLoadDeferred_t o_PostLoadDeferred;
+typedef void (*MeshPostLoad_t)(uint8_t* mesh); static MeshPostLoad_t o_MeshPostLoad;
+static int g_mgN;                                          // pieces per frame, 0 = off
+static float* g_mgLimit;                                   // limit of the running call (game thread only, like all of this)
+static UINT64 g_mgFrame; static double g_mgSince; static int g_mgCount, g_mgMesh; static bool g_mgFull;
+static struct { double from, last; int pieces, meshes, frames, full, most; } g_mgRun;   // one area
+
+static int MgBudget() { return g_mgRun.full <= 90 ? g_mgN : g_mgN << std::min(5, 1 + (g_mgRun.full - 91) / 30); }   // never makes a big area wait long
+static void MgNewFrame(UINT64 frame, double now)
+{
+    if (g_mgCount) {
+        ++g_mgRun.frames; g_mgRun.pieces += g_mgCount; g_mgRun.meshes += g_mgMesh; g_mgRun.most = std::max(g_mgRun.most, g_mgCount); g_mgRun.last = g_mgSince;
+        if (g_mgFull) ++g_mgRun.full;
+    }
+    if (g_mgRun.frames && now - g_mgRun.last > 0.5) {
+        static int logs;
+        if (g_mgRun.pieces >= 20 && logs++ < 200)
+            Log("geometry: %d ray tracing pieces of %d meshes arrived in %d frames over %.0f ms, most in one frame %d (loader stopped early in %d frames)",
+                g_mgRun.pieces, g_mgRun.meshes, g_mgRun.frames, (g_mgRun.last - g_mgRun.from) * 1000, g_mgRun.most, g_mgRun.full);
+        g_mgRun = {};
+    }
+    if (!g_mgRun.frames) g_mgRun.from = now;
+    g_mgFrame = frame; g_mgSince = now; g_mgCount = g_mgMesh = 0; g_mgFull = false;
+}
+static int Hk_PostLoadDeferred(uint8_t* pkg, double start, bool useLimit, float* limit)
+{
+    if (!useLimit || !limit || !g_tcArmed || GetCurrentThreadId() != g_mainTid) {
+        float* outer = g_mgLimit; g_mgLimit = nullptr;     // a blocking load inside a limited one is not limited
+        int r = o_PostLoadDeferred(pkg, start, useLimit, limit);
+        g_mgLimit = outer; return r;
+    }
+    UINT64 frame = *(volatile UINT64*)(g_base + 0x8770688); double now = NowSec();
+    if (frame != g_mgFrame || now - g_mgSince > 0.025) MgNewFrame(frame, now);   // the time: a loop that waits for a load inside one frame must get through
+    float l = g_mgFull ? -1.0f : *limit, *outer = g_mgLimit;   // the function only reads the limit, before every object
+    g_mgLimit = &l;
+    int r = o_PostLoadDeferred(pkg, start, true, &l);
+    g_mgLimit = outer; return r;
+}
+static void Hk_MeshPostLoad(uint8_t* mesh)
+{
+    o_MeshPostLoad(mesh);
+    if (GetCurrentThreadId() != g_mainTid || !g_mgLimit) return;
+    uint8_t* rd = *(uint8_t**)(mesh + 0x70);               // render data; its first member is the array of LODs
+    int lods = rd ? *(int*)(rd + 8) : 0;
+    if (lods <= 0 || lods > 8) return;
+    g_mgCount += lods; ++g_mgMesh;
+    if (g_mgCount >= MgBudget()) { g_mgFull = true; *g_mgLimit = -1.0f; }
+}
+static void InstallMeshGate()
+{
+    g_mgN = std::min(200, IniInt(L"Render", L"PecasPorQuadro", 0));
+    if (g_mgN <= 0) return;
+    static const uint8_t s1[] = { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x44, 0x88, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08, 0x55, 0x53, 0x48, 0x8D, 0x68, 0xB8, 0x48, 0x81, 0xEC };
+    static const uint8_t s2[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0xE8, 0x9E, 0xFB, 0x7A, 0xFE, 0x8B, 0x93, 0x9C, 0x00, 0x00, 0x00 };
+    uint8_t *p1 = g_base + 0x460D080, *p2 = g_base + 0x5FA4630;
+    if (memcmp(p1, s1, sizeof s1) || memcmp(p2, s2, sizeof s2)) { Log("geometry: code differs from the analysed build, nothing changed"); return; }
+    if (MH_CreateHook(p1, (void*)Hk_PostLoadDeferred, (void**)&o_PostLoadDeferred) != MH_OK || MH_CreateHook(p2, (void*)Hk_MeshPostLoad, (void**)&o_MeshPostLoad) != MH_OK
+        || MH_EnableHook(p1) != MH_OK || MH_EnableHook(p2) != MH_OK) { MH_DisableHook(p1); MH_DisableHook(p2); Log("geometry: hook failed, nothing changed"); return; }
+    Log("geometry: the loader finishes at most ~%d ray tracing pieces per frame while playing", g_mgN);
+}

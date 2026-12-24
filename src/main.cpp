@@ -16,7 +16,7 @@
 #include <vector>
 #include <string>
 
-#define FIX_VERSION "1.20.9"
+#define FIX_VERSION "1.21.0"
 
 // ---------------------------------------------------------------- globals
 static HMODULE g_self;
@@ -407,6 +407,7 @@ static uint8_t* volatile g_tcAlt; static bool EnsureFlushHook();
 #include "cube.inc"
 #include "occl.inc"
 #include "navprobe.inc"
+#include "meshgate.inc"
 #include "deepreserve.inc"
 #include "gpuclock.inc"
 #include "engineini.inc"
@@ -684,6 +685,7 @@ static void Init()
     InstallCubeFix();
     InstallOcclusionFrames();
     InstallNavProbe();
+    InstallMeshGate();
     InstallDeepReserve();
     InstallFlushDelay();
     InstallGpuClock();
