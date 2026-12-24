@@ -190,7 +190,7 @@ static void STDMETHODCALLTYPE Hk_Exec(void* q, UINT n, void* const* l)
         LARGE_INTEGER t; QueryPerformanceCounter(&t);
         if (g_lastRhiSubmit && g_tcArmed && g_monitor) {
             double ms = double(t.QuadPart - g_lastRhiSubmit) * 1000.0 / double(g_qpf.QuadPart);
-            double thr = g_medianMs * 2.2; if (thr < 15.0) thr = 15.0;
+            double thr = g_medianMs * 2.2; if (thr < 15.0) thr = 15.0; if (g_cuActive) thr = 10.0;   // with the cushion the wait for the slot is regular
             if (ms >= thr && ms < 1000) PushSpike(g_lastRhiSubmit, t.QuadPart, ms, g_medianMs, 'R');
         }
         g_lastRhiSubmit = t.QuadPart;
