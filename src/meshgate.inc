@@ -74,10 +74,12 @@ static void Hk_SkelPostLoad(uint8_t* mesh)
 // 1.21.8: how long the objects of a level take to come into the world (UWorld::AddToWorld registers them a few per frame, within
 // s.LevelStreamingActorsUpdateTimeLimit, and each one can be seen as soon as it is registered). Measured only.
 typedef void (*AddToWorld_t)(uint8_t* world, uint8_t* level, void* transform, bool limited); static AddToWorld_t o_AddToWorld;
+static bool LightHold(uint8_t* world, uint8_t* level, bool limited); static void LightEntered(uint8_t* level);   // lightahead.inc
 static void Hk_AddToWorld(uint8_t* world, uint8_t* level, void* transform, bool limited)
 {
     static uint8_t* cur; static double from, work, most, endOf; static int frames, levels; static double allFrom, slowest; static int logs;
     if (!g_tcArmed || !level || GetCurrentThreadId() != g_mainTid) { o_AddToWorld(world, level, transform, limited); return; }
+    if (LightHold(world, level, limited)) return;          // 1.22.0: its light textures are still on their way
     bool mine = *(uint8_t**)(world + 0xD0) == nullptr || *(uint8_t**)(world + 0xD0) == level;   // CurrentLevelPendingVisibility: one level at a time
     double a = NowSec();
     if (mine && level != cur) { cur = level; from = a; work = most = 0; frames = 0; }
@@ -85,6 +87,7 @@ static void Hk_AddToWorld(uint8_t* world, uint8_t* level, void* transform, bool 
     if (!mine) return;
     double b = NowSec(), ms = (b - a) * 1000; work += ms; most = std::max(most, ms); ++frames;
     if (!(level[0x1F4] & 0x20)) return;                    // bIsVisible: all of it is there now
+    LightEntered(level);
     if (b - endOf > 1.0) { if (levels > 1 && logs++ < 200) Log("area: %d levels put into the world in %.0f ms, the slowest took %.0f ms", levels, (endOf - allFrom) * 1000, slowest); levels = 0; allFrom = from; slowest = 0; }
     ++levels; slowest = std::max(slowest, (b - from) * 1000); endOf = b;
     if (frames >= 4 && logs++ < 200) Log("area: the objects of a level came in over %d frames, %.0f ms (%.1f ms of work, %.1f ms at most in one frame)", frames, (b - from) * 1000, work, most);
