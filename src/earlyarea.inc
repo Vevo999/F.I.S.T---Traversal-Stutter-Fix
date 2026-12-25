@@ -75,7 +75,7 @@ static void Hk_PlayClip(uint8_t* mgr, uint8_t* clip, float fade)                
 {
     static int logs;
     if (logs++ < 200) {
-        char t[96] = "several"; uint8_t* s = *(uint8_t**)(clip + 0x10); if (s) EaText(*(uint64_t*)(s + 0x18), t, sizeof t);
+        char t[160] = "several"; uint64_t s = *(uint64_t*)(clip + 0x10); if (s) EaText(s, t, sizeof t);   // soft pointer: weak ptr, tag, path (FName) at +0x10
         bool area = __builtin_return_address(0) == g_base + 0x438C261; int early = 0; for (auto& e : g_ea.vols) if (e.inAt < g_eaTime) ++early;
         Log("music: %s starts (%s), %d pieces near but not entered, %ld answers held back so far", t, area ? "chosen by the area" : "asked for by a script", early, g_eaMus.held);
     }
