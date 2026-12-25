@@ -24,7 +24,6 @@ static LONG g_cuStretched, g_cuSteps; static double g_cuFpsNow = 120, g_cuTop = 
 static HANDLE g_cuTimer;
 static ReserveGate g_gate; static int g_gateOn; static HANDLE g_gateEvent;       // the event is set every time a frame is shown
 static volatile LONG g_gateStarted, g_gateShown, g_gateFull;                      // frames started / shown, reserve wanted right now
-static volatile LONG g_resDeep, g_resFlush;                                          // parts of the reserve still in use (deepreserve.inc)
 static double g_gateStart[16];                                                    // start of each frame (game thread writes)
 static volatile LONG g_gateFilled, g_gateTicks, g_gateTimeouts; static volatile LONG64 g_gateLateQpc;
 static double g_cuDelay; static LONG g_cuDelayN;           // from the start of a game frame to its slot
@@ -34,7 +33,6 @@ static volatile LONG g_cuSlow, g_cuAreas; static int g_cuLateLogs;
 static std::atomic<double> g_rtFillUntil{0}; static volatile LONG g_cuReady;      // rtpipe.inc: keep the reserve filled until then; frames in a row that were ready early
 
 static StartHold g_hold; static int g_holdOn; static std::atomic<double> g_holdAt{0};   // AtrasoMenor: time of the last frame on the screen
-static double g_cuTail = 1.0; static std::atomic<double> g_worldFillUntil{0};   // 1.24.1
 static volatile LONG g_holdUs, g_holdN;                    // game thread: time actually held back, for the report
 
 static void CuWaitUntil(double until)
@@ -193,17 +191,12 @@ static void GateFrame(bool fresh)
     if (g_gateOn && g_gateEvent) {
         LONG n = g_tcAlt ? *(volatile LONG*)(g_tcAlt + 0x2B4) : 0;
         LONG64 lq = g_gateLateQpc; double lateAt = lq ? double(lq - g_qpc0.QuadPart) / double(g_qpf.QuadPart) : -10;
-        if (n > 0 || g_capLeft > 0) fillUntil = std::max(fillUntil, now + g_cuTail);
-        fillUntil = std::max(fillUntil, g_worldFillUntil.load());
+        if (n > 0 || g_capLeft > 0) fillUntil = std::max(fillUntil, now + 1.0);
         fillUntil = std::max(fillUntil, lateAt + 0.5);
         fillUntil = std::max(fillUntil, g_rtFillUntil.load());
         bool cross = now < fillUntil;
         InterlockedExchange(&g_gateFull, cross); InterlockedIncrement(&g_gateTicks); if (cross) InterlockedIncrement(&g_gateFilled);
-        // 1.21.5: the reserve is given back in steps. All of it in one frame (extra frame, mid-frame wait with everything it had
-        // postponed) made two frames late, 8.4 ms instead of 6.1, one second after every crossing
-        static double endAt; if (cross) endAt = now;
-        InterlockedExchange(&g_resDeep, cross); InterlockedExchange(&g_resFlush, now < endAt + 0.12);
-        int lim = g_gate.Limit(now < endAt + 0.24, now);
+        int lim = g_gate.Limit(cross, now);
         if (g_gateStarted < g_gateShown) InterlockedExchange(&g_gateStarted, g_gateShown);
         if (g_gateStarted - g_gateShown <= lim) timeouts = 0;
         else {
@@ -323,7 +316,6 @@ static void InstallCushion()
     g_cuMin = IniInt(L"Colchao", L"FpsMinimo", 60); if (g_cuMin < 30) g_cuMin = 30;
     g_gateOn = IniInt(L"Colchao", L"ReservaSoNaTravessia", 0);
     if (g_gateOn) Log("cushion: frames in reserve only while an area loads");
-    int tail = IniInt(L"Colchao", L"CaudaReservaMs", 1000); g_cuTail = std::min(3000, std::max(200, tail)) / 1000.0;
     g_holdOn = g_gateOn && IniInt(L"Colchao", L"AtrasoMenor", 0);
     if (g_holdOn) Log("cushion: outside of area loads the game frame starts as late as its slot allows, for less control delay");
     g_cu.elastic = IniInt(L"Colchao", L"Elastico", 1) != 0;

@@ -71,53 +71,8 @@ static void Hk_SkelPostLoad(uint8_t* mesh)
     g_mgCount += (g_mgN + 1) / 2; ++g_mgSkel;
     if (g_mgCount >= MgBudget()) { g_mgFull = true; *g_mgLimit = -1.0f; }
 }
-// 1.21.8: how long the objects of a level take to come into the world (UWorld::AddToWorld registers them a few per frame, within
-// s.LevelStreamingActorsUpdateTimeLimit, and each one can be seen as soon as it is registered). Measured only.
-typedef void (*AddToWorld_t)(uint8_t* world, uint8_t* level, void* transform, bool limited); static AddToWorld_t o_AddToWorld;
-// 1.24.1 [Colchao] ReservaAntesDaPeca=1: with AreasMaisCedo a level is loaded long before it goes into the world, so the reserve was
-// already given back when its objects and ray tracing geometry arrived (14.9 ms on the screen). Now a level that wants in
-// fills the reserve first and waits up to 80 ms for it. It was asked for about a second early, so nobody sees the wait
-static int g_reserveFirst;
-static bool ReserveFirst(uint8_t* level, bool limited)
-{
-    if (!g_reserveFirst || !g_gateOn || !g_cuActive || (level[0x1F4] & 0x20)) return false;
-    static double from, last;
-    double now = NowSec();
-    if (now - last > 0.4) from = g_gateFull ? now - 1 : now;           // reserve already in use: no wait
-    last = now; g_worldFillUntil = now + 0.5;
-    return limited && !(level[0x1F4] & 0x60) && now - from < 0.08;     // not one that is visible or already on its way in
-}
-static bool LightHold(uint8_t* world, uint8_t* level, bool limited); static void LightEntered(uint8_t* level);   // lightahead.inc
-static void Hk_AddToWorld(uint8_t* world, uint8_t* level, void* transform, bool limited)
-{
-    static uint8_t* cur; static double from, work, most, endOf; static int frames, levels; static double allFrom, slowest; static int logs;
-    if (!g_tcArmed || !level || GetCurrentThreadId() != g_mainTid) { o_AddToWorld(world, level, transform, limited); return; }
-    bool light = LightHold(world, level, limited);         // 1.22.0: its light textures are still on their way
-    if (ReserveFirst(level, limited) || light) return;     // 1.24.1: the reserve is filled before the level goes in
-    bool mine = *(uint8_t**)(world + 0xD0) == nullptr || *(uint8_t**)(world + 0xD0) == level;   // CurrentLevelPendingVisibility: one level at a time
-    double a = NowSec();
-    if (mine && level != cur) { cur = level; from = a; work = most = 0; frames = 0; }
-    o_AddToWorld(world, level, transform, limited);
-    if (!mine) return;
-    double b = NowSec(), ms = (b - a) * 1000; work += ms; most = std::max(most, ms); ++frames;
-    if (!(level[0x1F4] & 0x20)) return;                    // bIsVisible: all of it is there now
-    LightEntered(level);
-    if (b - endOf > 1.0) { if (levels > 1 && logs++ < 200) Log("area: %d levels put into the world in %.0f ms, the slowest took %.0f ms", levels, (endOf - allFrom) * 1000, slowest); levels = 0; allFrom = from; slowest = 0; }
-    ++levels; slowest = std::max(slowest, (b - from) * 1000); endOf = b;
-    if (frames >= 4 && logs++ < 200) Log("area: the objects of a level came in over %d frames, %.0f ms (%.1f ms of work, %.1f ms at most in one frame)", frames, (b - from) * 1000, work, most);
-    cur = nullptr;
-}
-static void InstallAreaMeter()
-{
-    g_reserveFirst = IniInt(L"Colchao", L"ReservaAntesDaPeca", 0);
-    if (g_reserveFirst) Log("area: the frame reserve is filled before a level goes into the world");
-    static const uint8_t s[] = { 0x48,0x8B,0xC4,0x48,0x89,0x50,0x10,0x55,0x53,0x56,0x57,0x41,0x56,0x48,0x8D,0x68,0xA1,0x48,0x81,0xEC };
-    uint8_t* p = g_base + 0x60558D0;
-    if (memcmp(p, s, sizeof s) || MH_CreateHook(p, (void*)Hk_AddToWorld, (void**)&o_AddToWorld) != MH_OK || MH_EnableHook(p) != MH_OK) Log("area: code differs, the time to put a level into the world is not measured");
-}
 static void InstallMeshGate()
 {
-    InstallAreaMeter();
     g_mgN = std::min(200, IniInt(L"Render", L"PecasPorQuadro", 0));
     if (g_mgN <= 0) return;
     static const uint8_t s1[] = { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x44, 0x88, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08, 0x55, 0x53, 0x48, 0x8D, 0x68, 0xB8, 0x48, 0x81, 0xEC };
