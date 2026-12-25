@@ -92,8 +92,8 @@ static int g_sliceHeld;
 static void SliceReport()
 {
     if (!g_slice.deleted) return;
-    Log("cushion: released resources deleted a few at a time: %ld, %ld at most and %.2f ms at most in one frame, %d waiting at most; frame count put right %ld times",
-        g_slice.deleted, g_slice.most, g_slice.worst * 1000, g_sliceHeld, (long)g_countFixed);
+    Log("cushion: released resources deleted a few at a time: %ld, %ld at most and %.2f ms at most in one frame, %d waiting at most",
+        g_slice.deleted, g_slice.most, g_slice.worst * 1000, g_sliceHeld);
     g_slice.deleted = g_slice.most = 0; g_slice.worst = 0; g_sliceHeld = 0;
 }
 static void Hk_FlushDeletes(bool all)

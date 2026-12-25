@@ -34,7 +34,7 @@ static volatile LONG g_cuSlow, g_cuAreas; static int g_cuLateLogs;
 static std::atomic<double> g_rtFillUntil{0}; static volatile LONG g_cuReady;      // rtpipe.inc: keep the reserve filled until then; frames in a row that were ready early
 
 static StartHold g_hold; static int g_holdOn; static std::atomic<double> g_holdAt{0};   // AtrasoMenor: time of the last frame on the screen
-static double g_cuTail = 1.0; static std::atomic<double> g_worldFillUntil{0}; static volatile LONG g_countFixed;   // 1.24.1
+static double g_cuTail = 1.0; static std::atomic<double> g_worldFillUntil{0};   // 1.24.1
 static volatile LONG g_holdUs, g_holdN;                    // game thread: time actually held back, for the report
 
 static void CuWaitUntil(double until)
@@ -76,10 +76,8 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     double late = g_cu.Shown(now);
     if (g_holdOn) { g_hold.Frame(slack, stretched ? 1.0 : late, !g_gateFull, now, g_cu.P); g_holdAt = now; }   // before the game thread is told
     {
-        double d = now - g_gateStart[g_gateShown & 15]; if (d > 0 && d < 0.2) { g_cuDelay += d * 1000; ++g_cuDelayN; }
-        // 1.24.1: a frame can't be on the screen less than an interval after its start: the count is one too low (see lastFix below)
-        static int quick; quick = !g_gateFull && d < 0.85 * g_cu.P ? quick + 1 : 0;
-        if (g_gateOn && quick >= 10) { quick = 0; InterlockedIncrement(&g_gateStarted); InterlockedIncrement(&g_countFixed); }
+        double d = now - g_gateStart[g_gateShown & 15]; if (d > 0 && d < 0.85 * g_cu.P) d += g_cu.P;                  // the count is one low on purpose after a correction (lastFix below): this is the frame after
+        if (d > 0 && d < 0.2) { g_cuDelay += d * 1000; ++g_cuDelayN; }
         InterlockedIncrement(&g_gateShown); if (g_gateEvent) SetEvent(g_gateEvent);
         // stalls come in groups: after one that got through, keep a reserve for a moment
         if (late > 0.003) { LARGE_INTEGER q; QueryPerformanceCounter(&q); InterlockedExchange64(&g_gateLateQpc, q.QuadPart); }
