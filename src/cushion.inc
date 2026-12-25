@@ -32,6 +32,9 @@ static uint32_t g_cuHist[1000]; static LONG g_cuN, g_cuLate; static double g_cuM
 static volatile LONG g_cuSlow, g_cuAreas; static int g_cuLateLogs;
 static std::atomic<double> g_rtFillUntil{0}; static volatile LONG g_cuReady;      // rtpipe.inc: keep the reserve filled until then; frames in a row that were ready early
 
+static StartHold g_hold; static int g_holdOn; static std::atomic<double> g_holdAt{0};   // AtrasoMenor: time of the last frame on the screen
+static volatile LONG g_holdUs, g_holdN;                    // game thread: time actually held back, for the report
+
 static void CuWaitUntil(double until)
 {
     double left = until - NowSec();
@@ -51,6 +54,7 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     InterlockedExchange(&g_cuSeen, 1);
     if (!g_cuActive) { g_cuLastShown = 0; return o_PresentInternal(vp, sync); }
     double now = NowSec();
+    bool stretched = false;
     bool loading = g_cuFree && g_cuWant > 0 && g_cuWant < g_cuFpsNow;
     g_cu.Glide(1.0 / (loading ? (double)g_cuWant : g_cuFpsNow));
     double t = g_cu.Slot(now), t0 = now, slack = t - now;
@@ -62,14 +66,16 @@ static LONG Hk_PresentInternal(void* vp, int sync)
         if (g_cu.elastic && ts && now - double(ts - g_qpc0.QuadPart) / double(g_qpf.QuadPart) > 1.2 * g_cu.P) {
             double lim = t + 0.4 * g_cu.P;
             while (now < lim && g_cuTickStart == ts) { CuWaitUntil(std::min(lim, now + 0.00025)); now = NowSec(); }
-            g_cu.Stretch(now - t); ++g_cuStretched;
+            g_cu.Stretch(now - t); ++g_cuStretched; stretched = true;
         }
         g_cuHeld += (now - t0) * 1000;
     }
     if (slack > 0.3 * g_cu.P) InterlockedIncrement(&g_cuReady); else InterlockedExchange(&g_cuReady, 0);
     double late = g_cu.Shown(now);
+    if (g_holdOn) { g_hold.Frame(slack, stretched ? 1.0 : late, !g_gateFull, now, g_cu.P); g_holdAt = now; }   // before the game thread is told
     {
-        double d = now - g_gateStart[g_gateShown & 15]; if (d > 0 && d < 0.2) { g_cuDelay += d * 1000; ++g_cuDelayN; }
+        double d = now - g_gateStart[g_gateShown & 15]; if (d > 0 && d < 0.85 * g_cu.P) d += g_cu.P;                  // the count is one low on purpose after a correction (lastFix below): this is the frame after
+        if (d > 0 && d < 0.2) { g_cuDelay += d * 1000; ++g_cuDelayN; }
         InterlockedIncrement(&g_gateShown); if (g_gateEvent) SetEvent(g_gateEvent);
         // stalls come in groups: after one that got through, keep a reserve for a moment
         if (late > 0.003) { LARGE_INTEGER q; QueryPerformanceCounter(&q); InterlockedExchange64(&g_gateLateQpc, q.QuadPart); }
@@ -106,9 +112,9 @@ static LONG Hk_PresentInternal(void* vp, int sync)
     if (now >= g_cuNextLog) {
         if (g_cuNextLog > 0 && g_cuN > 10) {
             auto pct = [](double p) { LONG want = (LONG)(g_cuN * p), a = 0; for (int i = 0; i < 1000; ++i) { a += g_cuHist[i]; if (a > want) return (i + 0.5) / 10; } return 100.0; };
-            Log("cushion: last 20 s %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded, %ld frames held a little longer to share a stall, %ld fps changes; control delay %.1f ms (start of the game frame to the screen), reserve in use for %ld of %ld frames, %ld waits timed out",
+            Log("cushion: last 20 s %ld frames on the screen at %ld fps, median %.2f ms, 99%% %.2f, 99.9%% %.2f, max %.1f ms; %ld slow game frames, %ld frames reached the screen late, finished frames waited %.1f ms on average, %ld areas loaded, %ld frames held a little longer to share a stall, %ld fps changes; control delay %.1f ms (start of the game frame to the screen), reserve in use for %ld of %ld frames, %ld waits timed out; calm frames started %.1f ms later on average, for the controls",
                 g_cuN, (long)g_cuCur, pct(.5), pct(.99), pct(.999), g_cuMax, (long)InterlockedExchange(&g_cuSlow, 0), g_cuLate, g_cuHeld / g_cuN, (long)InterlockedExchange(&g_cuAreas, 0), g_cuStretched, g_cuSteps,
-                g_cuDelayN ? g_cuDelay / g_cuDelayN : 0.0, (long)InterlockedExchange(&g_gateFilled, 0), (long)InterlockedExchange(&g_gateTicks, 0), (long)InterlockedExchange(&g_gateTimeouts, 0));
+                g_cuDelayN ? g_cuDelay / g_cuDelayN : 0.0, (long)InterlockedExchange(&g_gateFilled, 0), (long)InterlockedExchange(&g_gateTicks, 0), (long)InterlockedExchange(&g_gateTimeouts, 0), InterlockedExchange(&g_holdUs, 0) / 1000.0 / std::max<LONG>(1, InterlockedExchange(&g_holdN, 0)));
         g_cuStretched = g_cuSteps = 0;
         }
         memset(g_cuHist, 0, sizeof g_cuHist); g_cuN = g_cuLate = 0; g_cuMax = g_cuHeld = g_cuDelay = 0; g_cuDelayN = 0; g_cuNextLog = now + 20;
@@ -208,6 +214,15 @@ static void GateFrame(bool fresh)
             }
         }
     }
+    // 1.24.0: calm play. The controls are read right after this, so the frame starts as late as its slot allows
+    if (g_holdOn && !g_gateFull) {
+        double w = g_hold.w, from = NowSec(), until = g_holdAt + w;
+        if (w > 0 && until > from && until - from < 0.006) {
+            g_cuTickStart = 0; PreciseWaitUntil(g_qpc0.QuadPart + (LONGLONG)(until * (double)g_qpf.QuadPart));
+            InterlockedExchangeAdd(&g_holdUs, (LONG)((NowSec() - from) * 1e6));
+        }
+        InterlockedIncrement(&g_holdN);
+    }
     LARGE_INTEGER t; QueryPerformanceCounter(&t); g_cuTickStart = t.QuadPart;
     g_gateStart[g_gateStarted & 15] = NowSec(); InterlockedIncrement(&g_gateStarted);
 }
@@ -301,6 +316,8 @@ static void InstallCushion()
     g_cuMin = IniInt(L"Colchao", L"FpsMinimo", 60); if (g_cuMin < 30) g_cuMin = 30;
     g_gateOn = IniInt(L"Colchao", L"ReservaSoNaTravessia", 0);
     if (g_gateOn) Log("cushion: frames in reserve only while an area loads");
+    g_holdOn = g_gateOn && IniInt(L"Colchao", L"AtrasoMenor", 0);
+    if (g_holdOn) Log("cushion: outside of area loads the game frame starts as late as its slot allows, for less control delay");
     g_cu.elastic = IniInt(L"Colchao", L"Elastico", 1) != 0;
     auto nt = (IMAGE_NT_HEADERS64*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
     uint8_t* pr = g_base + 0x4AB5650; uint8_t* ut = g_base + 0x601EC00; uint8_t* mt = g_base + 0x918030;
