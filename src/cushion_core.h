@@ -101,3 +101,28 @@ struct ReserveGate {
         return limit;
     }
 };
+
+// Less control delay outside of a crossing (1.24.0). A finished frame waits ~3 ms for its slot, and before that the render thread
+// waits for the earlier frame to be shown. The game frame, which reads the controls, may start later by as much: here is how long
+// after the last shown frame it starts. Only measured, never predicted: the start moves later in small steps while every frame
+// is still ready 'margin' before its slot, and goes back at once if one was late. Never more than 0.6 of an interval,
+// because a stall that nothing announced finds that much less time to spare.
+struct StartHold {
+    double margin = 0.0015;
+    std::atomic<double> w{0};              // seconds after the last frame on the screen (0 = start as soon as possible)
+    double lo1 = 1, lo2 = 1, offUntil = 0; int n = 0;
+    void Window() { n = 0; lo1 = lo2 = 1; }
+    // RHI thread, every frame. slack = how long before its slot it was ready
+    void Frame(double slack, double late, bool calm, double now, double P)
+    {
+        if (!calm) { w = 0; offUntil = now + 0.4; Window(); return; }
+        if (late > 0.0003) { w = 0; offUntil = now + 2; Window(); return; }
+        if (now < offUntil) return;
+        if (slack < margin * 0.5) { w = std::max(0.0, w - 0.0004); Window(); return; }
+        if (slack < lo1) { lo2 = lo1; lo1 = slack; } else if (slack < lo2) lo2 = slack;
+        if (++n < 32) return;
+        double err = lo2 - margin;             // the second smallest of 32
+        w = std::min(0.6 * P, std::max(0.0, w + (err > 0 ? std::min(err * 0.3, 0.00025) : std::max(err, -0.0005))));
+        Window();
+    }
+};
