@@ -7,7 +7,7 @@
 ## ⬇️ Download
 
 - **[Download: No Ray Tracing (1.19.0)](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip)** · up to 200 fps, the smoothest · *Sem Ray Tracing, até 200 fps, a mais lisa*
-- **[Download: Full Ray Tracing (1.21.3)](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip)** · up to 165 fps, the game's complete ray tracing · *Ray Tracing completo, até 165 fps*
+- **[Download: Full Ray Tracing (1.25.0)](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.25.0-DX12-FullRT.zip)** · up to 165 fps, the game's complete ray tracing · *Ray Tracing completo, até 165 fps*
 
 Click to download the zip, then follow the installation steps: [Windows](#installation-windows) · [Linux / Steam Deck](#installation-linux--steam-deck)
 <br>*Clique para baixar o zip e siga a instalação: [Windows](#instalação-windows) · [Linux / Steam Deck](#instalação-linux--steam-deck)*
@@ -27,20 +27,20 @@ It comes in **two packages**, both DX12, for **Windows** and **Linux / Steam Dec
 | Package | What it is | Pick it if |
 |---|---|---|
 | **`FISTStutterFix-1.19.0-DX12-SemRT.zip`** (No Ray Tracing) | Ray Tracing off. Up to 200 fps | You want the smoothest frametime and the most fps |
-| **`FISTStutterFix-1.21.3-DX12-FullRT.zip`** (Full Ray Tracing) | The game's complete ray tracing (reflections, shadows, ambient occlusion and lighting, as set in the game menu). Up to 165 fps | You have a powerful RT card and want the full image. **Turn Ray Tracing on in the game's graphics menu** |
+| **`FISTStutterFix-1.25.0-DX12-FullRT.zip`** (Full Ray Tracing) | The game's complete ray tracing (reflections, shadows, ambient occlusion and lighting, as set in the game menu). Up to 165 fps | You have a powerful RT card and want the full image. **Turn Ray Tracing on in the game's graphics menu** |
 
 The two packages have different version numbers because each one ships the exact build that was tested in that mode.
 
 Measured on an RTX 5090 at 4K, frame times on screen, without the first second after loading:
 
-| | No Ray Tracing (1.19.0) | Full Ray Tracing (1.21.3) |
+| | No Ray Tracing (1.19.0) | Full Ray Tracing (1.25.0) |
 |---|---|---|
 | Steady fps | 200 | 165 |
 | Median | 5.0 ms | 6.05 ms |
-| Frames above 10 ms | 13 in ~5 min | 6 in ~4.5 min |
-| Worst frame | 25.4 ms | 13.3 ms |
+| Frames above 10 ms | 13 in ~5 min | 4 in ~2 min |
+| Worst frame | 25.4 ms | 13.9 ms |
 
-The heaviest area of the game did not load during the Full Ray Tracing test above. In the previous build (1.21.2) that area gave one 28.9 ms frame. Results on other cards will differ.
+The Full Ray Tracing numbers come from one short session (about 2 minutes); 1.25.0 has not had a long test yet. In an earlier build (1.21.2) the heaviest area of the game gave one 28.9 ms frame. Results on other cards will differ.
 
 ### Recommendations
 
@@ -68,7 +68,7 @@ For a lower limit, change **both** `FpsMaximo` and `FpsTravessia` in the `[Colch
 
 ### Installation (Windows)
 
-1. Download **one** of the packages and extract the zip: [No Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) or [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
+1. Download **one** of the packages and extract the zip: [No Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) or [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.25.0-DX12-FullRT.zip).
 2. Open the game folder: in Steam, right-click F.I.S.T. > **Manage** > **Browse local files**.
 3. Copy the `ZingangGame` folder of **one** of the packages into the game folder and accept replacing the files. To switch packages later, just copy the other one over it.
 4. The files end up in `ZingangGame\Binaries\Win64\`:
@@ -82,7 +82,7 @@ For a lower limit, change **both** `FpsMaximo` and `FpsTravessia` in the `[Colch
 
 ### Installation (Linux / Steam Deck)
 
-1. Download **one** of the packages and extract the zip: [No Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) or [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
+1. Download **one** of the packages and extract the zip: [No Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) or [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.25.0-DX12-FullRT.zip).
 2. In Steam, right-click F.I.S.T. > **Manage** > **Browse local files** and copy the package's `ZingangGame` folder there, like on Windows. Usual path: `~/.steam/steam/steamapps/common/FISTGame/` (Flatpak Steam: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
 3. In **Properties** > **General** > **Launch options**, add:
    `WINEDLLOVERRIDES="dsound=n,b" %command%`
@@ -101,6 +101,7 @@ These two builds were tested on Windows only. If something goes wrong on Linux, 
 - **Virtual textures the game has to wait for** are read from disk ahead of the rest (both packages).
 
 **Full Ray Tracing package only**
+- **Faster controls (new in 1.25.0):** outside of area loads, the game reads the controls as late as possible in each frame. Measured control delay went from 10.8 to 9.5 ms at 165 fps. The image and the fps don't change. The cost: a stall that nothing announced can show up to ~2.7 ms larger.
 - **Ray tracing pieces of a new area are spread over frames.** The game used to finish ~200 of them in a single frame, keeping the GPU busy for ~30 ms.
 - **New materials no longer stop the game:** the ray tracing keeps using the previous set until the new one is ready, then switches behind the frame reserve. A new material can show up in ray tracing up to 0.25 s later.
 - **The enemies' path map** was built twice in the same frame on each new area. Now it is built once.
@@ -144,6 +145,7 @@ These two builds were tested on Windows only. If something goes wrong on Linux, 
 | `[Colchao] FpsMaximo` / `FpsTravessia` | `200` (No RT) / `165` (Full RT) | Fps ceiling, normal and while an area loads. Keep both equal |
 | `[Colchao] FpsMinimo` | `60` | The adaptive fps never goes below this |
 | `[Colchao] ReservaSoNaTravessia` | `1` | Reserve only while an area loads (`0` = always: hides more, with more control delay) |
+| `[Colchao] AtrasoMenor` | `1` (Full RT) | Faster controls outside of area loads (`0` = like 1.21.3) |
 | `[Render] PecasPorQuadro` | `6` (Full RT) | Ray tracing pieces finished per frame (`0` = like the game) |
 | `[Render] TrocaRtNaReserva` | `250` (Full RT) | Longest wait, in ms, before new materials enter the ray tracing (`0` = like the game) |
 | `[Carregamento] PreAquecer` | `1` | Turns the pre-warm on or off |
@@ -179,20 +181,20 @@ Ele vem em **dois pacotes**, os dois em DX12, para **Windows** e **Linux / Steam
 | Pacote | O que é | Escolha se |
 |---|---|---|
 | **`FISTStutterFix-1.19.0-DX12-SemRT.zip`** (Sem Ray Tracing) | Ray Tracing desligado. Até 200 fps | Você quer o frametime mais liso e o máximo de fps |
-| **`FISTStutterFix-1.21.3-DX12-FullRT.zip`** (Full Ray Tracing) | O ray tracing completo do jogo (reflexos, sombras, oclusão e iluminação, como estiver no menu). Até 165 fps | Você tem uma placa forte em RT e quer a imagem completa. **Ligue o Ray Tracing no menu de gráficos do jogo** |
+| **`FISTStutterFix-1.25.0-DX12-FullRT.zip`** (Full Ray Tracing) | O ray tracing completo do jogo (reflexos, sombras, oclusão e iluminação, como estiver no menu). Até 165 fps | Você tem uma placa forte em RT e quer a imagem completa. **Ligue o Ray Tracing no menu de gráficos do jogo** |
 
 Os dois pacotes têm números de versão diferentes porque cada um leva exatamente a versão que foi testada naquele modo.
 
 Medido numa RTX 5090 em 4K, tempo dos quadros na tela, sem contar o primeiro segundo depois do loading:
 
-| | Sem Ray Tracing (1.19.0) | Full Ray Tracing (1.21.3) |
+| | Sem Ray Tracing (1.19.0) | Full Ray Tracing (1.25.0) |
 |---|---|---|
 | Fps estável | 200 | 165 |
 | Mediana | 5,0 ms | 6,05 ms |
-| Quadros acima de 10 ms | 13 em ~5 min | 6 em ~4,5 min |
-| Pior quadro | 25,4 ms | 13,3 ms |
+| Quadros acima de 10 ms | 13 em ~5 min | 4 em ~2 min |
+| Pior quadro | 25,4 ms | 13,9 ms |
 
-A área mais pesada do jogo não carregou durante esse teste do Full Ray Tracing. Na versão anterior (1.21.2), ela deu um quadro de 28,9 ms. Em outras placas o resultado vai ser diferente.
+Os números do Full Ray Tracing vêm de uma sessão curta (uns 2 minutos); a 1.25.0 ainda não passou por um teste longo. Numa versão anterior (1.21.2), a área mais pesada do jogo deu um quadro de 28,9 ms. Em outras placas o resultado vai ser diferente.
 
 ### Recomendações
 
@@ -220,7 +222,7 @@ Para um limite menor, troque **os dois**, `FpsMaximo` e `FpsTravessia`, na seç�
 
 ### Instalação (Windows)
 
-1. Baixe **um** dos pacotes e extraia o zip: [Sem Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) ou [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
+1. Baixe **um** dos pacotes e extraia o zip: [Sem Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) ou [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.25.0-DX12-FullRT.zip).
 2. Abra a pasta do jogo: na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais**.
 3. Copie a pasta `ZingangGame` de **um** dos pacotes para dentro da pasta do jogo e aceite substituir os arquivos. Para trocar de pacote depois, é só copiar o outro por cima.
 4. Os arquivos vão parar em `ZingangGame\Binaries\Win64\`:
@@ -234,7 +236,7 @@ Para um limite menor, troque **os dois**, `FpsMaximo` e `FpsTravessia`, na seç�
 
 ### Instalação (Linux / Steam Deck)
 
-1. Baixe **um** dos pacotes e extraia o zip: [Sem Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) ou [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.21.3-DX12-FullRT.zip).
+1. Baixe **um** dos pacotes e extraia o zip: [Sem Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.19.0-DX12-SemRT.zip) ou [Full Ray Tracing](https://github.com/Vevo999/F.I.S.T---Traversal-Stutter-Fix/raw/main/release/FISTStutterFix-1.25.0-DX12-FullRT.zip).
 2. Na Steam, clique com o botão direito em F.I.S.T. > **Gerenciar** > **Procurar arquivos locais** e copie a pasta `ZingangGame` do pacote para lá, como no Windows. Caminho comum: `~/.steam/steam/steamapps/common/FISTGame/` (Steam em Flatpak: `~/.var/app/com.valvesoftware.Steam/.steam/steam/steamapps/common/FISTGame/`).
 3. Em **Propriedades** > **Geral** > **Opções de inicialização**, coloque:
    `WINEDLLOVERRIDES="dsound=n,b" %command%`
@@ -253,6 +255,7 @@ Estas duas versões só foram testadas no Windows. Se algo der errado no Linux, 
 - **As texturas virtuais que o jogo é obrigado a esperar** são lidas do disco na frente do resto (nos dois pacotes).
 
 **Só no pacote Full Ray Tracing**
+- **Controles mais rápidos (novo na 1.25.0):** fora do carregamento de áreas, o jogo lê o controle o mais tarde possível em cada quadro. O atraso medido caiu de 10,8 para 9,5 ms a 165 fps. A imagem e o fps não mudam. O custo: uma travada sem aviso pode aparecer até ~2,7 ms maior.
 - **As peças de ray tracing de uma área nova são divididas entre vários quadros.** O jogo terminava ~200 delas num quadro só, ocupando a placa de vídeo por ~30 ms.
 - **Materiais novos não param mais o jogo:** o ray tracing continua com o conjunto anterior até o novo ficar pronto e troca escondido atrás da reserva de quadros. Um material novo pode aparecer no ray tracing até 0,25 s depois.
 - **O mapa por onde os inimigos andam** era montado duas vezes no mesmo quadro em cada área nova. Agora é montado uma vez só.
@@ -296,6 +299,7 @@ Estas duas versões só foram testadas no Windows. Se algo der errado no Linux, 
 | `[Colchao] FpsMaximo` / `FpsTravessia` | `200` (Sem RT) / `165` (Full RT) | Teto de fps, normal e enquanto uma área carrega. Deixe os dois iguais |
 | `[Colchao] FpsMinimo` | `60` | O fps adaptativo nunca desce abaixo disso |
 | `[Colchao] ReservaSoNaTravessia` | `1` | Reserva só enquanto uma área carrega (`0` = sempre: esconde mais, com mais atraso no controle) |
+| `[Colchao] AtrasoMenor` | `1` (Full RT) | Controles mais rápidos fora do carregamento de áreas (`0` = como na 1.21.3) |
 | `[Render] PecasPorQuadro` | `6` (Full RT) | Peças de ray tracing terminadas por quadro (`0` = como o jogo) |
 | `[Render] TrocaRtNaReserva` | `250` (Full RT) | Espera máxima, em ms, até os materiais novos entrarem no ray tracing (`0` = como o jogo) |
 | `[Carregamento] PreAquecer` | `1` | Liga ou desliga o pré-aquecimento |

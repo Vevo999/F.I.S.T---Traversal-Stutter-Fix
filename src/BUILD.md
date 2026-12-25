@@ -11,4 +11,4 @@ x86_64-w64-mingw32-g++ -O2 -std=c++17 -shared -static -s -I/tmp/mh/include main.
 
 The `.inc` files are included by `main.cpp`. Offsets are for the Steam build 1.200.002 (exe timestamp 0x63648FAE).
 
-`src/` is 1.21.3 (Full Ray Tracing package). `src-1.19.0/` is 1.19.0 (No Ray Tracing package) and builds the same way.
+`src/` is 1.25.0 (Full Ray Tracing package). `src-1.19.0/` is 1.19.0 (No Ray Tracing package) and builds the same way.
